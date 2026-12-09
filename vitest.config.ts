@@ -6,7 +6,7 @@ export default defineConfig({
     projects: [
       {
         // Pure logic, plain Node.
-        test: { name: "unit", include: ["test/unit/**/*.test.ts", "test/frontend.test.js"], environment: "node" },
+        test: { name: "unit", include: ["test/unit/**/*.test.ts", "test/frontend.test.js", "test/i18n.test.js"], environment: "node" },
       },
       {
         // Worker + Room Durable Object inside workerd (Miniflare), configured from wrangler.jsonc.

@@ -44,7 +44,8 @@ export function isWindows(ua = nav().userAgent ?? '') {
 }
 
 /**
- * Default listener name shown on the PC.
+ * Default listener name shown on the PC ('' when the device type is unknown; the caller
+ * then uses a translated generic name).
  * @param {string} [ua]
  * @returns {string}
  */
@@ -52,5 +53,5 @@ export function guessDeviceName(ua = nav().userAgent ?? '') {
   if (/iPhone/.test(ua)) return 'iPhone';
   if (/iPad/.test(ua) || (/Macintosh/.test(ua) && (nav().maxTouchPoints ?? 0) > 1)) return 'iPad';
   if (/Android/.test(ua)) return 'Android';
-  return 'Mobil';
+  return '';
 }

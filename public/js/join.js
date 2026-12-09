@@ -20,18 +20,20 @@
 //   navigator.audioSession.type = 'playback' is set as well.
 // * iOS only lets media start inside a user gesture. The #out element is started (with the
 //   destination node's stream, which exists before any WebRTC track) inside the
-//   "Pripojiť a prehrávať" tap, so later tracks, reconnects and channel changes never need
+//   "Connect and play" tap, so later tracks, reconnects and channel changes never need
 //   a new gesture: they only change what feeds the graph.
 // * If Web Audio stays silent although RTP audio is arriving (seen on some WebKit builds),
 //   we fall back to playing the raw remote stream directly in #out. Channel selection is
 //   then not possible, which the UI says.
 // * iOS can put the AudioContext into 'interrupted' (calls, Siri, other apps) and pause
-//   media elements; then a "Klepni pre obnovenie zvuku" button provides the needed gesture.
+//   media elements; then a "Tap to resume sound" button provides the needed gesture.
 
 import { createSignaling, roomSocketUrl, CLOSE } from './signaling.js';
 import { RTC_CONFIG, candidateToJSON, setLocalMunged } from './rtc.js';
 import { isValidRoomCode, normalizeRoomCode } from './room-code.js';
 import { guessDeviceName } from './device.js';
+import { t, onLanguageChange } from './i18n.js';
+import { initPageI18n, setI18n } from './i18n-dom.js';
 
 /** @typedef {'both' | 'left' | 'right'} Channel */
 
@@ -101,6 +103,28 @@ let lastEnergy = 0;
 let silentGraphSeconds = 0;
 let receiving = false;
 
+// ---------------------------------------------------------------- i18n
+
+// Static markup and every text set through setI18n() re-render on a language switch by
+// themselves; only the name placeholder (built from the device name) needs a hand.
+initPageI18n();
+onLanguageChange(renderNamePlaceholder);
+
+function renderNamePlaceholder() {
+  const device = guessDeviceName();
+  nameInput.placeholder = device ? t('join.namePlaceholder', { name: device }) : t('join.namePlaceholderGeneric');
+}
+
+/** Name sent to the PC when the user left the field empty. */
+function defaultDeviceName() {
+  return guessDeviceName() || t('join.deviceFallback');
+}
+
+/** Fill the volume track up to the thumb (purely visual). */
+function renderVolumeFill() {
+  volumeInput.style.setProperty('--fill', `${Math.round(Number(volumeInput.value) * 100)}%`);
+}
+
 // ---------------------------------------------------------------- init form
 
 (function initForm() {
@@ -114,13 +138,14 @@ let receiving = false;
   const fromUrl = normalizeRoomCode(new URLSearchParams(location.search).get('room') ?? '');
   if (fromUrl) roomInput.value = fromUrl;
   nameInput.value = typeof saved.name === 'string' ? saved.name : '';
-  nameInput.placeholder = `napr. ${guessDeviceName()}`;
+  renderNamePlaceholder();
   channel = saved.channel === 'left' || saved.channel === 'right' ? saved.channel : 'both';
   volume = typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1 ? saved.volume : 1;
   volumeInput.value = String(volume);
+  renderVolumeFill();
   setRadio('channel', channel);
   if (/Android/i.test(navigator.userAgent)) {
-    $('keep-awake').textContent = 'Nechaj obrazovku zapnutú a prehliadač otvorený.';
+    setI18n($('keep-awake-text'), 'join.keepAwake.browser');
   }
   if (fromUrl) $('connect').focus();
 })();
@@ -146,6 +171,7 @@ for (const input of document.querySelectorAll('input[name="live-channel"]')) {
 
 volumeInput.addEventListener('input', () => {
   volume = Number(volumeInput.value);
+  renderVolumeFill();
   applyVolume();
   savePrefs();
 });
@@ -160,7 +186,7 @@ function start() {
   const code = normalizeRoomCode(roomInput.value);
   roomInput.value = code;
   if (!isValidRoomCode(code)) {
-    showFormError('Zadaj 4-znakový kód miestnosti z počítača.');
+    showFormError('join.error.code');
     return;
   }
   $('form-error').hidden = true;
@@ -180,8 +206,10 @@ function start() {
   $('player').hidden = false;
   $('player-room').textContent = code;
   setRadio('live-channel', channel);
-  setStatus('connecting', 'Pripájam…');
-  history.replaceState(null, '', `/join.html?room=${code}`);
+  setStatus('connecting', 'status.connecting');
+  // Keep ?lang= (set by the PC's QR code) so a reload stays in the same language.
+  const lang = new URLSearchParams(location.search).get('lang');
+  history.replaceState(null, '', `/join.html?room=${code}${lang ? `&lang=${encodeURIComponent(lang)}` : ''}`);
   connect();
 }
 
@@ -231,7 +259,7 @@ function unlockAudio() {
 
 /** @param {AudioContext} c */
 function buildGraph(c) {
-  // Up-mix mono to stereo with "speakers" rules (mono -> both L and R) so "Pravý" is not
+  // Up-mix mono to stereo with "speakers" rules (mono -> both L and R) so "Right" is not
   // silent if the stream ever arrives as mono. The splitter itself uses discrete rules.
   const upmix = c.createGain();
   upmix.channelCount = 2;
@@ -389,17 +417,17 @@ function connect() {
     onClose: ({ code, willReconnect }) => {
       if (!active) return;
       if (code === CLOSE.ROOM_FULL) {
-        setStatus('error', 'Chyba: miestnosť je plná.', 'Odpoj iný mobil a skús znova.');
+        setStatus('error', 'status.roomFull', 'detail.roomFull');
         closePc();
       } else if (code === CLOSE.NO_HOST && !willReconnect) {
-        setStatus('error', 'Chyba: miestnosť sa nenašla.', 'Skontroluj kód, alebo na počítači vytvor miestnosť.');
+        setStatus('error', 'status.notFound', 'detail.notFound');
         closePc();
       } else if (code === CLOSE.NO_HOST || waitingForHost) {
         waitingForHost = true;
         closePc();
-        setStatus('host-left', 'Hostiteľ odišiel', 'Čakám, kým sa počítač vráti…');
+        setStatus('host-left', 'status.hostLeft', 'detail.waitingHostBack');
       } else if (!pc || pc.connectionState !== 'connected') {
-        setStatus('connecting', 'Pripájam…', 'Spojenie so serverom sa prerušilo.');
+        setStatus('connecting', 'status.connecting', 'detail.serverLost');
       }
       // If audio is still flowing peer-to-peer we keep playing while reconnecting.
     },
@@ -416,13 +444,13 @@ function onMessage(msg) {
       // Our id changed; the host will send a fresh offer for a new connection.
       needFreshPc = true;
       sendHello();
-      if (!pc || pc.connectionState !== 'connected') setStatus('connecting', 'Pripájam…', 'Čakám na počítač…');
+      if (!pc || pc.connectionState !== 'connected') setStatus('connecting', 'status.connecting', 'detail.waitingPc');
       break;
     case 'host-left':
       waitingForHost = true;
       hostId = null;
       closePc();
-      setStatus('host-left', 'Hostiteľ odišiel', 'Čakám, kým sa počítač vráti…');
+      setStatus('host-left', 'status.hostLeft', 'detail.waitingHostBack');
       // Reconnect from scratch; the server refuses listeners (4004) until a host is back,
       // and shouldReconnect keeps retrying with backoff.
       connect();
@@ -440,7 +468,7 @@ function onMessage(msg) {
 }
 
 function sendHello() {
-  const name = nameInput.value.trim().slice(0, 40) || guessDeviceName();
+  const name = nameInput.value.trim().slice(0, 40) || defaultDeviceName();
   sendToHost({ kind: 'hello', name, channel });
 }
 
@@ -472,7 +500,7 @@ function handleSignal(data) {
     })
     .catch((err) => {
       console.error(err);
-      setStatus('error', 'Chyba spojenia', 'Skúšam znova…');
+      setStatus('error', 'status.connError', 'detail.retrying');
     });
 }
 
@@ -488,12 +516,12 @@ function newPc() {
     if (pc !== conn) return;
     const s = conn.connectionState;
     if (s === 'connected') {
-      setStatus('connecting', 'Pripojené', 'Čakám na zvuk z počítača…');
+      setStatus('connecting', 'status.connected', 'detail.waitingAudio');
     } else if (s === 'disconnected') {
-      setStatus('connecting', 'Pripájam…', 'Spojenie kolíše…');
+      setStatus('connecting', 'status.connecting', 'detail.unstable');
     } else if (s === 'failed') {
       // The host restarts ICE; if the host is gone we will hear about it via the socket.
-      setStatus('error', 'Chyba spojenia', 'Skúšam znova…');
+      setStatus('error', 'status.connError', 'detail.retrying');
     }
   };
   lastPackets = 0;
@@ -541,8 +569,8 @@ setInterval(async () => {
   if (nowReceiving !== receiving) {
     receiving = nowReceiving;
   }
-  if (receiving) setStatus('playing', 'Hrá', describeChannel());
-  else setStatus('connecting', 'Pripojené', 'Čakám na zvuk z počítača…');
+  if (receiving) setStatus('playing', 'status.playing', describeChannel());
+  else setStatus('connecting', 'status.connected', 'detail.waitingAudio');
 
   // Fallback detection: RTP carries sound, but our Web Audio graph outputs nothing.
   if (mode === 'webaudio' && ctx?.state === 'running' && graph?.source && analyserBuf && rtpHasSound) {
@@ -555,9 +583,10 @@ setInterval(async () => {
   updateResumeButton();
 }, 1000);
 
+/** @returns {string} i18n key */
 function describeChannel() {
-  if (mode === 'direct') return 'Oba kanály';
-  return channel === 'left' ? 'Ľavý kanál' : channel === 'right' ? 'Pravý kanál' : 'Oba kanály';
+  if (mode === 'direct') return 'channel.both';
+  return channel === 'left' ? 'channel.left' : channel === 'right' ? 'channel.right' : 'channel.both';
 }
 
 // ---------------------------------------------------------------- wake lock + visibility
@@ -590,22 +619,25 @@ document.addEventListener('visibilitychange', () => {
 // ---------------------------------------------------------------- UI helpers
 
 /**
+ * Status texts are stored as i18n keys on the elements, so a language switch re-renders
+ * them in place (setRichText leaves unchanged text alone, so aria-live stays quiet).
  * @param {'connecting' | 'playing' | 'host-left' | 'error'} kind
- * @param {string} text
- * @param {string} [detail]
+ * @param {string} textKey
+ * @param {string} [detailKey]
  */
-function setStatus(kind, text, detail = '') {
+function setStatus(kind, textKey, detailKey = '') {
   const el = $('status');
-  if (el.textContent !== text) el.textContent = text;
+  if (el.dataset.i18n !== textKey) setI18n(el, textKey);
   el.dataset.kind = kind;
+  $('player').dataset.kind = kind;
   const d = $('status-detail');
-  if (d.textContent !== detail) d.textContent = detail;
+  if (d.dataset.i18n !== detailKey) setI18n(d, detailKey);
 }
 
-/** @param {string} text */
-function showFormError(text) {
+/** @param {string} key i18n key */
+function showFormError(key) {
   const el = $('form-error');
-  el.textContent = text;
+  setI18n(el, key);
   el.hidden = false;
 }
 

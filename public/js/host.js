@@ -4,6 +4,8 @@ import { RTC_CONFIG, mungeOpusStereo, describeSelectedPair, candidateToJSON, set
 import { isValidRoomCode, normalizeRoomCode } from './room-code.js';
 import { isDesktopChromeOrEdge, isWindows } from './device.js';
 import { qrcode } from '../vendor/qrcode-generator.mjs';
+import { t, getLanguage, onLanguageChange } from './i18n.js';
+import { initPageI18n, setI18n } from './i18n-dom.js';
 
 /**
  * @typedef {'both' | 'left' | 'right'} Channel
@@ -17,20 +19,31 @@ import { qrcode } from '../vendor/qrcode-generator.mjs';
  *   queue: Promise<void>,
  *   pair: import('./rtc.js').PairInfo | null,
  *   restarting: boolean,
+ *   announced: boolean,
  * }} Listener
  */
 
 /** @param {string} id */
 const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
-const CHANNEL_LABEL = { both: 'Oba kanály', left: 'Ľavý', right: 'Pravý' };
+/** i18n keys for the listener card. Literal keys so tests can check them. */
+const CHANNEL_SHORT = { both: 'channel.short.both', left: 'channel.short.left', right: 'channel.short.right' };
+const CHANNEL_LONG = { both: 'channel.both', left: 'channel.left', right: 'channel.right' };
+/** @type {Record<string, string>} */
 const STATE_LABEL = {
-  new: 'Pripája sa…',
-  connecting: 'Pripája sa…',
-  connected: 'Pripojený',
-  disconnected: 'Spojenie kolíše…',
-  failed: 'Spojenie zlyhalo',
-  closed: 'Odpojený',
+  new: 'phones.state.connecting',
+  connecting: 'phones.state.connecting',
+  connected: 'phones.state.connected',
+  disconnected: 'phones.state.disconnected',
+  failed: 'phones.state.failed',
+  closed: 'phones.state.closed',
+};
+/** @type {Record<string, { label: string, title?: string, hint?: string, kind: string }>} */
+const PATH_LABEL = {
+  lan: { label: 'phones.path.lan', title: 'phones.path.lanTitle', kind: 'ok' },
+  relay: { label: 'phones.path.relay', hint: 'phones.path.relayHint', kind: 'warn' },
+  internet: { label: 'phones.path.internet', hint: 'phones.path.internetHint', kind: 'warn' },
+  unknown: { label: 'phones.path.unknown', kind: '' },
 };
 const SILENCE_PEAK = 1e-4; // ~ -80 dBFS: real content is practically never this quiet
 const SILENCE_AFTER_MS = 10_000;
@@ -65,6 +78,14 @@ let meterLoopRunning = false;
 /** @type {WakeLockSentinel | null} */
 let wakeLock = null;
 
+// ---------------------------------------------------------------- i18n
+
+initPageI18n();
+onLanguageChange(() => {
+  if (roomCode) renderJoinLink(roomCode); // the QR link carries &lang=
+  renderListeners();
+});
+
 // ---------------------------------------------------------------- browser check
 
 if (!isDesktopChromeOrEdge() || !navigator.mediaDevices?.getDisplayMedia) {
@@ -80,17 +101,17 @@ $('create-room').addEventListener('click', createRoom);
 async function createRoom() {
   const btn = /** @type {HTMLButtonElement} */ ($('create-room'));
   btn.disabled = true;
-  setRoomStatus('Vytváram miestnosť…');
+  setRoomStatus('room.status.creating');
   try {
     const res = await fetch('/api/rooms', { method: 'POST' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const body = await res.json();
     const code = normalizeRoomCode(body?.code);
-    if (!isValidRoomCode(code)) throw new Error('Neplatný kód zo servera');
+    if (!isValidRoomCode(code)) throw new Error('Invalid room code from the server');
     openRoom(code);
   } catch (err) {
     console.error(err);
-    setRoomStatus('Miestnosť sa nepodarilo vytvoriť. Skontroluj internet a skús znova.', 'error');
+    setRoomStatus('room.status.createFailed', 'error');
     btn.disabled = false;
   }
 }
@@ -99,20 +120,49 @@ async function createRoom() {
 function openRoom(code) {
   roomCode = code;
   $('room-code').textContent = code;
-  const url = `${location.origin}/join.html?room=${code}`;
-  const link = /** @type {HTMLAnchorElement} */ ($('join-link'));
-  link.href = url;
-  link.textContent = url.replace(/^https?:\/\//, '');
-  renderQr($('qr'), url);
+  renderJoinLink(code);
   $('room-empty').hidden = true;
   $('room-ready').hidden = false;
+  renderListeners();
   connectSignaling(code);
 }
+
+/**
+ * Join URL for phones. It carries the PC's language so the phone opens in the same one.
+ * @param {string} code
+ */
+function joinUrl(code) {
+  return `${location.origin}/join.html?room=${code}&lang=${getLanguage()}`;
+}
+
+/** @param {string} code */
+function renderJoinLink(code) {
+  const url = joinUrl(code);
+  const link = /** @type {HTMLAnchorElement} */ ($('join-link'));
+  link.href = url;
+  link.textContent = `${location.host}/join.html?room=${code}`;
+  renderQr($('qr'), url);
+}
+
+$('copy-link').addEventListener('click', async () => {
+  if (!roomCode) return;
+  try {
+    await navigator.clipboard.writeText(joinUrl(roomCode));
+    showToast('room.copied', undefined, 'ok');
+  } catch {
+    // Clipboard blocked: select the link text so Ctrl+C works.
+    const range = document.createRange();
+    range.selectNodeContents($('join-link'));
+    const sel = getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+  }
+});
 
 /** @param {string} code */
 function connectSignaling(code) {
   signaling?.close();
-  setRoomStatus('Pripájam sa k serveru…');
+  setRoomStatus('room.status.connecting');
   signaling = createSignaling({
     url: roomSocketUrl(code, 'host'),
     onMessage,
@@ -120,16 +170,18 @@ function connectSignaling(code) {
       closeCode !== CLOSE.HOST_TAKEN && closeCode !== CLOSE.NO_HOST && closeCode !== CLOSE.ROOM_FULL,
     onClose: ({ code: closeCode, willReconnect }) => {
       if (closeCode === CLOSE.HOST_TAKEN) {
-        setRoomStatus('Táto miestnosť je už otvorená v inom okne alebo karte.', 'error');
+        setRoomStatus('room.status.hostTaken', 'error');
       } else if (closeCode === CLOSE.NO_HOST || !willReconnect) {
-        setRoomStatus('Miestnosť už neexistuje. Vytvor novú.', 'error');
+        setRoomStatus('room.status.gone', 'error');
         closeAllListeners();
+        roomCode = null;
         $('room-empty').hidden = false;
         $('room-ready').hidden = true;
+        renderListeners();
         /** @type {HTMLButtonElement} */ ($('create-room')).disabled = false;
       } else {
         // Already-connected phones keep playing peer-to-peer; only new joins wait.
-        setRoomStatus('Spojenie so serverom sa prerušilo, obnovujem…', 'warn');
+        setRoomStatus('room.status.reconnecting', 'warn');
       }
     },
   });
@@ -142,13 +194,17 @@ function onMessage(msg) {
       // After a reconnect every listener got "host-left" and will rejoin with a new id,
       // so start from a clean slate.
       closeAllListeners();
-      setRoomStatus('Miestnosť je pripravená. Pripoj mobily.', 'ok');
+      setRoomStatus('room.status.ready', 'ok');
       break;
     case 'peer-joined':
       if (typeof msg.id === 'string') addListener(msg.id);
       break;
     case 'peer-left':
-      if (typeof msg.id === 'string') removeListener(msg.id);
+      if (typeof msg.id === 'string') {
+        const gone = listeners.get(msg.id);
+        if (gone?.announced) showToast('toast.left', { name: displayName(gone) });
+        removeListener(msg.id);
+      }
       break;
     case 'signal':
       if (typeof msg.from === 'string' && msg.data && typeof msg.data === 'object') {
@@ -195,6 +251,7 @@ function addListener(id) {
     queue: Promise.resolve(),
     pair: null,
     restarting: false,
+    announced: false,
   };
   listeners.set(id, l);
 
@@ -206,6 +263,10 @@ function addListener(id) {
       enqueue(l, () => sendOffer(l, true));
     }
     if (pc.connectionState === 'connected') l.restarting = false;
+    if (pc.connectionState === 'connected' && !l.announced) {
+      l.announced = true;
+      showToast('toast.joined', { name: displayName(l) }, 'ok');
+    }
     renderListeners();
     if (pc.connectionState === 'connected') void updateStats(l);
   };
@@ -348,10 +409,10 @@ async function startShare() {
   } catch (err) {
     const name = /** @type {any} */ (err)?.name;
     if (name === 'NotAllowedError' || name === 'AbortError') {
-      showShareError('Zdieľanie bolo zrušené. Skús to znova, keď budeš pripravený.');
+      showShareError('audio.error.cancelled');
     } else {
       console.error(err);
-      showShareError('Zdieľanie sa nepodarilo spustiť. Použi Chrome alebo Edge na Windowse.');
+      showShareError('audio.error.failed');
     }
     return;
   }
@@ -388,6 +449,7 @@ async function startShare() {
   $('share-idle').hidden = true;
   $('share-active').hidden = false;
   $('silence-warning').hidden = true;
+  renderStepper();
 }
 
 /** @param {boolean} byUser */
@@ -408,12 +470,13 @@ function showIdle() {
   $('share-idle').hidden = false;
   $('share-active').hidden = true;
   $('silence-warning').hidden = true;
+  renderStepper();
 }
 
-/** @param {string} text */
-function showShareError(text) {
+/** @param {string} key i18n key */
+function showShareError(key) {
   const el = $('share-error');
-  el.textContent = text;
+  setI18n(el, key);
   el.hidden = false;
 }
 
@@ -451,7 +514,7 @@ function stopMeter() {
   meterSource?.disconnect();
   meterSource = null;
   lastPeak = 0;
-  $('meter-bar').style.transform = 'scaleX(0)';
+  $('meter-bar').style.transform = 'scaleX(1)';
 }
 
 /** @returns {number} peak absolute sample value of the latest analyser window */
@@ -476,7 +539,8 @@ function drawMeter() {
   // dB scale from -60 dBFS to 0 dBFS.
   const db = 20 * Math.log10(Math.max(lastPeak, 1e-6));
   const level = Math.min(1, Math.max(0, (db + 60) / 60));
-  $('meter-bar').style.transform = `scaleX(${level.toFixed(3)})`;
+  // #meter-bar is a mask over the unlit part of a fixed green→red track.
+  $('meter-bar').style.transform = `scaleX(${(1 - level).toFixed(3)})`;
   requestAnimationFrame(drawMeter);
 }
 
@@ -514,65 +578,108 @@ window.addEventListener('beforeunload', (e) => {
 // ---------------------------------------------------------------- rendering
 
 /**
- * @param {string} text
+ * @param {string} key i18n key
  * @param {'ok' | 'warn' | 'error' | ''} [kind]
  */
-function setRoomStatus(text, kind = '') {
+function setRoomStatus(key, kind = '') {
   const el = $('room-status');
-  el.textContent = text;
+  setI18n(el, key);
   el.dataset.kind = kind;
+}
+
+/** @param {Listener} l */
+function displayName(l) {
+  return l.name || t('phones.defaultName', { n: l.index });
 }
 
 function renderListeners() {
   const ul = $('listeners');
+  const tpl = /** @type {HTMLTemplateElement} */ ($('listener-template'));
   ul.replaceChildren();
   let connected = 0;
   for (const l of listeners.values()) {
     const state = l.pc.connectionState;
     if (state === 'connected') connected++;
 
-    const li = document.createElement('li');
-    li.className = 'listener';
+    const li = /** @type {HTMLElement} */ (/** @type {Element} */ (tpl.content.firstElementChild).cloneNode(true));
     li.dataset.state = state;
+    /** @param {string} sel */
+    const q = (sel) => /** @type {HTMLElement} */ (li.querySelector(sel));
 
-    const head = document.createElement('div');
-    head.className = 'listener-head';
-    const name = document.createElement('strong');
-    name.textContent = l.name || `Mobil ${l.index}`;
-    const chan = document.createElement('span');
-    chan.className = 'chip';
-    chan.textContent = CHANNEL_LABEL[l.channel];
-    head.append(name, chan);
+    q('.listener-name').textContent = displayName(l);
+    q('.listener-state').textContent = t(STATE_LABEL[state] ?? 'phones.state.connecting');
 
-    const st = document.createElement('div');
-    st.className = 'listener-state';
-    st.textContent = STATE_LABEL[state] ?? state;
-
-    li.append(head, st);
+    const chan = q('.chan-badge');
+    chan.textContent = t(CHANNEL_SHORT[l.channel]);
+    chan.dataset.channel = l.channel;
+    chan.title = t(CHANNEL_LONG[l.channel]);
+    chan.setAttribute('aria-label', t(CHANNEL_LONG[l.channel]));
 
     if (state === 'connected' && l.pair) {
-      const path = document.createElement('div');
+      const info = PATH_LABEL[l.pair.path] ?? PATH_LABEL.unknown;
       const types = `${l.pair.localType}/${l.pair.remoteType}`;
-      const rtt = l.pair.rttMs != null ? `, ${l.pair.rttMs} ms` : '';
-      if (l.pair.path === 'lan') {
-        path.className = 'path ok';
-        path.textContent = `Lokálna sieť (${types}${rtt})`;
-      } else if (l.pair.path === 'relay') {
-        path.className = 'path warn';
-        path.textContent = `Ide cez relay server, nie priamo (${types}${rtt}). Daj mobil na rovnakú Wi-Fi.`;
-      } else if (l.pair.path === 'internet') {
-        path.className = 'path warn';
-        path.textContent = `Nie je v lokálnej sieti (${types}${rtt}). Je mobil na rovnakej Wi-Fi?`;
-      } else {
-        path.className = 'path';
-        path.textContent = `Cesta: ${types}${rtt}`;
+      const badge = q('.path-badge');
+      badge.hidden = false;
+      badge.textContent = t(info.label);
+      badge.dataset.kind = info.kind;
+      badge.title = info.title ? `${t(info.title)} (${types})` : types;
+      if (l.pair.rttMs != null) q('.listener-rtt').textContent = t('phones.rtt', { ms: l.pair.rttMs });
+      if (info.hint) {
+        const hint = q('.listener-hint');
+        hint.hidden = false;
+        hint.textContent = t(info.hint);
       }
-      li.append(path);
     }
     ul.append(li);
   }
-  $('phone-count').textContent = String(connected);
-  $('no-phones').hidden = listeners.size > 0;
+  const count = $('phone-count');
+  count.textContent = String(connected);
+  count.dataset.count = String(connected);
+  count.title = t('phones.count', { count: connected });
+  count.setAttribute('aria-label', t('phones.count', { count: connected }));
+  const empty = $('no-phones');
+  empty.hidden = listeners.size > 0;
+  setI18n(empty, roomCode ? 'phones.empty' : 'phones.waitingRoom');
+  renderStepper();
+}
+
+/** Progress stepper: 1 room → 2 phones → 3 sound. Each step is done independently. */
+function renderStepper() {
+  const connected = [...listeners.values()].some((l) => l.pc.connectionState === 'connected');
+  /** @type {Array<[string, boolean]>} */
+  const steps = [
+    ['room', !!roomCode],
+    ['phones', connected],
+    ['share', !!audioTrack],
+  ];
+  const currentStep = steps.find(([, done]) => !done)?.[0];
+  for (const [name, done] of steps) {
+    const li = /** @type {HTMLElement | null} */ (document.querySelector(`#stepper [data-step="${name}"]`));
+    if (!li) continue;
+    li.dataset.state = done ? 'done' : name === currentStep ? 'current' : 'todo';
+    if (name === currentStep) li.setAttribute('aria-current', 'step');
+    else li.removeAttribute('aria-current');
+  }
+}
+
+/**
+ * Short-lived notification. The text is stored as a key so it follows language changes.
+ * @param {string} key
+ * @param {Record<string, unknown>} [params]
+ * @param {'ok' | 'warn' | ''} [kind]
+ */
+function showToast(key, params, kind = '') {
+  const box = $('toasts');
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.dataset.kind = kind;
+  setI18n(el, key, params);
+  box.append(el);
+  while (box.childElementCount > 3) box.firstElementChild?.remove();
+  setTimeout(() => {
+    el.classList.add('leaving');
+    setTimeout(() => el.remove(), 300);
+  }, 3500);
 }
 
 /**

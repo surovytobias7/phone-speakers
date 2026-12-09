@@ -1,5 +1,8 @@
-// Landing page: pre-highlight the option that matches the device.
+// Landing page: translate, then pre-highlight the option that matches the device.
 import { isMobileDevice } from './device.js';
+import { initPageI18n } from './i18n-dom.js';
+
+initPageI18n();
 
 const mobile = isMobileDevice();
 const preferred = document.getElementById(mobile ? 'choice-join' : 'choice-host');
