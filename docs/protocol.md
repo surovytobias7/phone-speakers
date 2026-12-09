@@ -81,10 +81,11 @@ HTTP errors before the upgrade are JSON `{ "type": "error", "reason": ... }`: `4
 ### Rate limits
 
 Per client IP (`CF-Connecting-IP`), using the Workers Rate Limiting binding (`ratelimits` in
-`wrangler.jsonc`): 10 room creations and 30 listener joins per 60 s. Host connections are not
-limited (they need the token anyway). The limits are approximate (counted per Cloudflare
+`wrangler.jsonc`): 10 room creations and 60 listener joins per 60 s. Host connections are not
+limited: without a valid token they are rejected with `forbidden` before the room is looked
+up, so they reveal nothing about which codes exist. The limits are approximate (counted per Cloudflare
 location, eventually consistent) and are the mitigation against guessing 4-character room
-codes: with 32⁴ ≈ 1.05 M codes, one IP can probe at most ~43 k codes per day.
+codes: with 32⁴ ≈ 1.05 M codes, one IP can probe at most ~86 k codes per day.
 
 ### Room lifetime
 

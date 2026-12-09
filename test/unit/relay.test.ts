@@ -97,6 +97,8 @@ describe("admit", () => {
     expect(admit("host", { ...base, tokenOk: true })).toEqual({ ok: true });
     expect(admit("host", { ...base, tokenOk: true, hostPresent: true })).toEqual({ ok: true });
     expect(admit("host", base)).toEqual({ ok: false, code: CLOSE_FORBIDDEN, reason: "forbidden" });
+    // Without a token the answer is the same whether or not the room exists (no code enumeration).
+    expect(admit("host", { ...base, roomExists: false })).toEqual({ ok: false, code: CLOSE_FORBIDDEN, reason: "forbidden" });
     expect(admit("host", { ...base, tokenOk: true, roomExists: false })).toEqual({
       ok: false,
       code: CLOSE_NOT_FOUND,

@@ -231,14 +231,14 @@ describe("HTTP API", () => {
     const headers = { Upgrade: "websocket", ...ORIGIN, "CF-Connecting-IP": "203.0.113.8" };
     const statuses: number[] = [];
     // Unknown room: every attempt is a refused join, exactly what code guessing looks like.
-    for (let i = 0; i < 32; i++) {
+    for (let i = 0; i < 62; i++) {
       const res = await call(`/api/rooms/ZZZ${i % 2 ? "Y" : "Z"}/ws?role=listener`, { headers });
       statuses.push(res.status);
       res.webSocket?.accept();
       res.webSocket?.close();
     }
-    expect(statuses.slice(0, 30)).toEqual(Array(30).fill(101));
-    expect(statuses.slice(30)).toEqual([429, 429]);
+    expect(statuses.slice(0, 60)).toEqual(Array(60).fill(101));
+    expect(statuses.slice(60)).toEqual([429, 429]);
     const res = await call(`/api/rooms/${room.code}/ws?role=host&token=${room.hostToken}`, { headers });
     expect(res.status).toBe(101);
     res.webSocket?.accept();
@@ -489,8 +489,10 @@ describe("Room signaling", () => {
     expect(await early.waitClosed()).toEqual({ code: 4004, reason: "no-host" });
 
     const host = await connect("YYYY", "host", { token: room.hostToken });
-    expect(await host.next()).toEqual({ type: "error", reason: "unknown-room" });
-    expect((await host.waitClosed()).code).toBe(4004);
+    // A host token cannot match a room that does not exist; hosts are told "forbidden" so
+    // host connections reveal nothing about which codes exist. The PC page then makes a new room.
+    expect(await host.next()).toEqual({ type: "error", reason: "forbidden" });
+    expect((await host.waitClosed()).code).toBe(4003);
   });
 
   it("caps listeners at 16 with 4029, counting phones in their grace period", async () => {
@@ -558,8 +560,10 @@ describe("Room signaling", () => {
     expect(await created()).toBeUndefined();
 
     const again = await connectHost(room);
-    expect(await again.next()).toEqual({ type: "error", reason: "unknown-room" });
-    expect((await again.waitClosed()).code).toBe(4004);
+    // A host token cannot match a room that does not exist; hosts are told "forbidden" so
+    // host connections reveal nothing about which codes exist. The PC page then makes a new room.
+    expect(await again.next()).toEqual({ type: "error", reason: "forbidden" });
+    expect((await again.waitClosed()).code).toBe(4003);
 
     // The forgotten code can be claimed again.
     expect(await stub.claim(await hashHostToken("x"))).toBe(true);

@@ -111,6 +111,9 @@ export interface AdmitState {
  * (it replaces an existing host socket); listeners need a present host and a free slot.
  */
 export function admit(role: Role, state: AdmitState): AdmitResult {
+  // Check the host token before revealing whether the room exists, so unauthenticated host
+  // connections cannot be used to enumerate live room codes.
+  if (role === "host" && !state.tokenOk) return { ok: false, code: CLOSE_FORBIDDEN, reason: "forbidden" };
   if (!state.roomExists) return { ok: false, code: CLOSE_NOT_FOUND, reason: "unknown-room" };
   if (state.idClash) return { ok: false, code: CLOSE_FORBIDDEN, reason: "forbidden" };
   if (role === "host") {

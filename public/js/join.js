@@ -427,12 +427,12 @@ function connect() {
     shouldReconnect: (ev) => {
       if (!active) return false;
       if (ev.code === CLOSE.NOT_FOUND && closeWhy(ev) === 'no-host') hostGoneSince ??= Date.now();
-      const action = listenerCloseAction(ev, { hostGoneSince, now: Date.now() });
+      const action = effectiveCloseAction(ev);
       return action === 'retry' || action === 'wait-host';
     },
     onClose: (ev) => {
       if (!active) return;
-      const action = listenerCloseAction(ev, { hostGoneSince, now: Date.now() });
+      const action = effectiveCloseAction(ev);
       if (action === 'room-full') {
         endSession('status.roomFull', 'detail.roomFull');
       } else if (action === 'ended') {
@@ -608,10 +608,26 @@ function closePc() {
   receiving = false;
 }
 
+/** True while the WebRTC connection to the PC is up, regardless of the signaling socket. */
+function peerConnected() {
+  return !!pc && pc.connectionState === 'connected';
+}
+
+/**
+ * Like listenerCloseAction, but keeps waiting instead of giving up while audio is still
+ * arriving over a connected peer connection.
+ * @param {CloseEvent} ev
+ */
+function effectiveCloseAction(ev) {
+  const action = listenerCloseAction(ev, { hostGoneSince, now: Date.now() });
+  return action === 'gave-up' && peerConnected() ? 'wait-host' : action;
+}
+
 // ---------------------------------------------------------------- diagnostics (UI timer)
 
 setInterval(async () => {
-  if (active && waitingForHost && hostGoneSince !== null && Date.now() - hostGoneSince >= HOST_WAIT_MAX_MS) {
+  // Never give up while audio still flows peer-to-peer: only signaling is gone.
+  if (active && waitingForHost && !peerConnected() && hostGoneSince !== null && Date.now() - hostGoneSince >= HOST_WAIT_MAX_MS) {
     endSession('status.roomEnded', 'detail.hostGaveUp');
     return;
   }
