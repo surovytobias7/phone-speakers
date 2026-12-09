@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="sk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0f1115">
+  <title>Mobil — reproduktor</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/join.js"></script>
+</head>
+<body>
+  <main class="wrap">
+    <header class="topbar">
+      <a class="back" href="/">← Späť</a>
+      <h1>Mobil — reproduktor</h1>
+    </header>
+
+    <!-- Form -->
+    <form class="card" id="join-form" novalidate>
+      <label class="field">
+        <span>Kód miestnosti</span>
+        <input id="room" name="room" class="code-input" type="text" inputmode="text"
+               autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"
+               maxlength="12" placeholder="napr. K7QF" required>
+      </label>
+      <label class="field">
+        <span>Meno mobilu <span class="muted">(nepovinné)</span></span>
+        <input id="name" name="name" type="text" maxlength="40" autocomplete="off" placeholder="napr. Kuchyňa">
+      </label>
+
+      <fieldset class="field">
+        <legend>Kanál</legend>
+        <div class="segmented" role="radiogroup">
+          <label><input type="radio" name="channel" value="both" checked><span>Oba</span></label>
+          <label><input type="radio" name="channel" value="left"><span>Ľavý</span></label>
+          <label><input type="radio" name="channel" value="right"><span>Pravý</span></label>
+        </div>
+      </fieldset>
+
+      <p class="alert error" id="form-error" role="alert" hidden></p>
+      <button class="btn primary huge" id="connect" type="submit">Pripojiť a prehrávať</button>
+    </form>
+
+    <!-- Player -->
+    <section class="card" id="player" hidden aria-live="polite">
+      <p class="muted small">Miestnosť <strong class="mono" id="player-room"></strong></p>
+      <p class="player-status" id="status" data-kind="connecting">Pripájam…</p>
+      <p class="muted small" id="status-detail"></p>
+
+      <button class="btn primary huge" id="resume" type="button" hidden>Klepni pre obnovenie zvuku</button>
+
+      <fieldset class="field">
+        <legend>Kanál</legend>
+        <div class="segmented" role="radiogroup" id="live-channel">
+          <label><input type="radio" name="live-channel" value="both"><span>Oba</span></label>
+          <label><input type="radio" name="live-channel" value="left"><span>Ľavý</span></label>
+          <label><input type="radio" name="live-channel" value="right"><span>Pravý</span></label>
+        </div>
+      </fieldset>
+      <p class="hint" id="channel-note" hidden>Tento prehliadač neumožňuje vybrať kanál, hrajú oba.</p>
+
+      <label class="field">
+        <span>Hlasitosť</span>
+        <input id="volume" type="range" min="0" max="1" step="0.01" value="1">
+      </label>
+
+      <p class="alert info" id="keep-awake">Nechaj obrazovku zapnutú a Safari otvorené.</p>
+
+      <button class="btn" id="leave" type="button">Odpojiť</button>
+    </section>
+
+    <!-- Audio outputs (hidden, no controls).
+         #out plays the processed Web Audio graph; #sink holds the raw remote stream muted
+         (Chrome only feeds remote WebRTC audio into Web Audio while it is attached to a
+         media element). -->
+    <audio id="out" playsinline autoplay hidden></audio>
+    <audio id="sink" playsinline autoplay muted hidden></audio>
+  </main>
+</body>
+</html>

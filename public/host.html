@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="sk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0f1115">
+  <title>Počítač — vysielam zvuk</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/host.js"></script>
+</head>
+<body>
+  <main class="wrap wide">
+    <header class="topbar">
+      <a class="back" href="/">← Späť</a>
+      <h1>Počítač — vysielam zvuk</h1>
+    </header>
+
+    <div class="alert warn" id="browser-warning" hidden>
+      <strong>Tento prehliadač nevie zdieľať zvuk systému.</strong>
+      Otvor túto stránku v <strong>Google Chrome</strong> alebo <strong>Microsoft Edge</strong> na počítači s Windowsom.
+      (Firefox ani Safari to nevedia.)
+    </div>
+    <div class="alert info" id="os-warning" hidden>
+      Systémový zvuk spoľahlivo funguje len vo <strong>Windowse</strong>. Na inom systéme sa nemusí dať zdieľať.
+    </div>
+
+    <div class="grid">
+      <!-- 1. Room -->
+      <section class="card" aria-labelledby="room-h">
+        <h2 id="room-h"><span class="num">1</span> Miestnosť</h2>
+        <div id="room-empty">
+          <p>Vytvor miestnosť a mobily sa do nej pripoja cez QR kód.</p>
+          <button class="btn primary big" id="create-room" type="button">Vytvoriť miestnosť</button>
+        </div>
+        <div id="room-ready" hidden>
+          <p class="muted small">Kód miestnosti</p>
+          <p class="room-code" id="room-code" aria-live="polite">----</p>
+          <div class="qr" id="qr" role="img" aria-label="QR kód na pripojenie mobilu"></div>
+          <p class="small center">Naskenuj mobilom, alebo otvor<br><a id="join-link" class="mono" href="/join.html">/join.html</a></p>
+        </div>
+        <p class="status" id="room-status" role="status"></p>
+      </section>
+
+      <!-- 2. Audio -->
+      <section class="card" aria-labelledby="audio-h">
+        <h2 id="audio-h"><span class="num">2</span> Zvuk</h2>
+        <div id="share-idle">
+          <p>V okne, ktoré sa otvorí:</p>
+          <ol class="steps compact">
+            <li>vyber kartu <strong>Celá obrazovka</strong>,</li>
+            <li>zaškrtni <strong>Zdieľať aj systémový zvuk</strong>,</li>
+            <li>klikni <strong>Zdieľať</strong>.</li>
+          </ol>
+          <button class="btn primary big" id="start-share" type="button">Spustiť zdieľanie zvuku</button>
+        </div>
+
+        <div class="alert error" id="no-audio" hidden>
+          <strong>Nezdieľa sa žiadny zvuk.</strong>
+          Pri výbere musíš zvoliť <strong>Celá obrazovka</strong> a zaškrtnúť <strong>Zdieľať aj systémový zvuk</strong> (vľavo dole v okne).
+          <div class="row"><button class="btn primary" id="retry-share" type="button">Skúsiť znova</button></div>
+        </div>
+        <p class="alert error" id="share-error" hidden></p>
+
+        <div id="share-active" hidden>
+          <p class="live"><span class="dot" aria-hidden="true"></span> Zvuk sa zdieľa</p>
+          <div class="meter" aria-hidden="true"><div class="meter-bar" id="meter-bar"></div></div>
+          <div class="alert warn" id="silence-warning" hidden>
+            Žiadny zvuk — pustil si niečo? Ak si zmenil zvukové zariadenie, zdieľaj znova.
+            <div class="row"><button class="btn" id="reshare" type="button">Zdieľať znova</button></div>
+          </div>
+          <div class="row">
+            <button class="btn" id="reshare-2" type="button">Zdieľať znova</button>
+            <button class="btn danger" id="stop-share" type="button">Zastaviť</button>
+          </div>
+          <p class="hint">Túto kartu môžeš dať do pozadia a pustiť film, len ju nezatváraj.</p>
+        </div>
+        <p class="alert info" id="share-ended" hidden>Zdieľanie skončilo. Klikni <strong>Spustiť zdieľanie zvuku</strong> pre nové spustenie.</p>
+      </section>
+
+      <!-- 3. Phones -->
+      <section class="card span-2" aria-labelledby="phones-h">
+        <h2 id="phones-h"><span class="num">3</span> Mobily <span class="badge" id="phone-count">0</span></h2>
+        <p class="muted" id="no-phones">Zatiaľ sa nepripojil žiadny mobil.</p>
+        <ul class="listeners" id="listeners"></ul>
+      </section>
+    </div>
+
+    <aside class="alert tip">
+      <strong>Tip:</strong> Počítač musí mať aspoň jedno zvukové zariadenie (stačí monitor cez HDMI). Zvuk vo Windowse nestlmuj.
+    </aside>
+  </main>
+</body>
+</html>

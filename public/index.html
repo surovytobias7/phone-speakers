@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="sk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0f1115">
+  <meta name="description" content="Pusti zvuk z počítača do mobilov cez Wi-Fi. Bez aplikácie, len v prehliadači.">
+  <title>Mobily ako reproduktory</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/index.js"></script>
+</head>
+<body>
+  <main class="wrap">
+    <header class="hero">
+      <h1>Mobily ako reproduktory</h1>
+      <p class="lead">Zvuk z počítača bez reproduktorov pustíš do mobilov na tej istej Wi-Fi. Bez inštalácie.</p>
+    </header>
+
+    <nav class="choices" aria-label="Vyber zariadenie">
+      <a class="choice" id="choice-host" href="/host.html">
+        <span class="choice-title">Som počítač</span>
+        <span class="choice-sub">vysielam zvuk</span>
+      </a>
+      <a class="choice" id="choice-join" href="/join.html">
+        <span class="choice-title">Som mobil</span>
+        <span class="choice-sub">reproduktor</span>
+      </a>
+    </nav>
+    <p class="hint center" id="mobile-hint" hidden>Vyzerá to, že si na mobile — klepni na <strong>Som mobil</strong>.</p>
+
+    <section class="card">
+      <h2>Ako na to</h2>
+      <ol class="steps">
+        <li><strong>Na počítači</strong> otvor túto stránku v Chrome alebo Edge, klikni <em>Som počítač</em> a vytvor miestnosť.</li>
+        <li><strong>Na mobile</strong> naskenuj QR kód alebo zadaj kód miestnosti a klepni <em>Pripojiť a prehrávať</em>.</li>
+        <li><strong>Na počítači</strong> spusti zdieľanie zvuku (Celá obrazovka + systémový zvuk) a pusti film.</li>
+      </ol>
+      <p class="hint">Mobily aj počítač musia byť na rovnakej Wi-Fi. Zvuk ide priamo, nie cez internet.</p>
+    </section>
+  </main>
+</body>
+</html>
