@@ -9,21 +9,140 @@ const BACKOFF_MAX_MS = 15_000;
 
 /** Close codes defined by the protocol. */
 export const CLOSE = Object.freeze({
-  NO_HOST: 4004,
-  HOST_TAKEN: 4009,
+  /** Wrong or missing host token (or an id already used by the other role). */
+  FORBIDDEN: 4003,
+  /** Reason `unknown-room` (room does not exist / expired) or `no-host` (host absent for now). */
+  NOT_FOUND: 4004,
   ROOM_FULL: 4029,
 });
+
+/** Close reason (with code 1000) when a newer socket with the same session id took over. */
+export const REPLACED = 'replaced';
+
+/** A phone waiting for an absent host gives up after this long. */
+export const HOST_WAIT_MAX_MS = 10 * 60 * 1000;
+
+const SID_RE = /^[A-Za-z0-9_-]{8,32}$/;
+
+/**
+ * @param {unknown} value
+ * @returns {value is string}
+ */
+export function isValidSid(value) {
+  return typeof value === 'string' && SID_RE.test(value);
+}
+
+/**
+ * Random session id: 12 random bytes as base64url (16 chars).
+ * @param {(bytes: Uint8Array<ArrayBuffer>) => unknown} [fill]
+ * @returns {string}
+ */
+export function randomSid(fill = (b) => crypto.getRandomValues(b)) {
+  const bytes = new Uint8Array(new ArrayBuffer(12));
+  fill(bytes);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/**
+ * Stable per-tab session id for a role. It survives reloads and reconnects (sessionStorage),
+ * so the server keeps our peer id and the other side keeps its WebRTC connection to us.
+ * Host and phone pages keep separate ids in case one tab visits both.
+ * @param {'host' | 'listener'} role
+ * @param {Pick<Storage, 'getItem' | 'setItem'> | null} [storage]
+ * @returns {string}
+ */
+export function getSessionId(role, storage = safeSessionStorage()) {
+  const key = `phone-speakers:sid:${role}`;
+  try {
+    const saved = storage?.getItem(key);
+    if (isValidSid(saved)) return /** @type {string} */ (saved);
+  } catch {
+    /* storage blocked */
+  }
+  const sid = randomSid();
+  try {
+    storage?.setItem(key, sid);
+  } catch {
+    /* storage blocked: the id then lasts for this page load only */
+  }
+  return sid;
+}
+
+/** @returns {Storage | null} */
+function safeSessionStorage() {
+  try {
+    return globalThis.sessionStorage ?? null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Build the WebSocket URL for a room.
  * @param {string} code normalised room code
  * @param {'host' | 'listener'} role
+ * @param {{ sid?: string, token?: string }} [params]
  * @param {{ protocol: string, host: string }} [loc] defaults to window.location
  * @returns {string}
  */
-export function roomSocketUrl(code, role, loc = globalThis.location) {
+export function roomSocketUrl(code, role, params = {}, loc = globalThis.location) {
   const scheme = loc.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${scheme}//${loc.host}/api/rooms/${encodeURIComponent(code)}/ws?role=${role}`;
+  const q = new URLSearchParams({ role });
+  if (params.sid) q.set('sid', params.sid);
+  if (params.token) q.set('token', params.token);
+  return `${scheme}//${loc.host}/api/rooms/${encodeURIComponent(code)}/ws?${q}`;
+}
+
+/**
+ * Why the server closed a socket: the close reason, else the last `{type:"error"}` reason.
+ * @param {{ reason?: string, lastError?: string | null }} ev
+ * @returns {string}
+ */
+export function closeWhy(ev) {
+  return ev.reason || ev.lastError || '';
+}
+
+/**
+ * What a phone does when its signaling socket closed.
+ * - `room-full`: give up (4029).
+ * - `ended`: the room does not exist any more (4004 unknown-room): give up.
+ * - `replaced`: this session was opened again in another tab: give up.
+ * - `wait-host`: room exists but the host is away (4004 no-host): retry, at most HOST_WAIT_MAX_MS.
+ * - `gave-up`: the host has been away for HOST_WAIT_MAX_MS.
+ * - `retry`: anything else (network, server restart, 429): retry with backoff.
+ * @param {{ code: number, reason?: string, lastError?: string | null }} ev
+ * @param {{ hostGoneSince: number | null, now: number }} state
+ * @returns {'room-full' | 'ended' | 'replaced' | 'wait-host' | 'gave-up' | 'retry'}
+ */
+export function listenerCloseAction(ev, state) {
+  const why = closeWhy(ev);
+  if (ev.code === CLOSE.ROOM_FULL) return 'room-full';
+  if (why === REPLACED) return 'replaced';
+  if (ev.code === CLOSE.NOT_FOUND) {
+    if (why === 'no-host') {
+      const since = state.hostGoneSince ?? state.now;
+      return state.now - since >= HOST_WAIT_MAX_MS ? 'gave-up' : 'wait-host';
+    }
+    return 'ended';
+  }
+  if (ev.code === CLOSE.FORBIDDEN) return 'ended';
+  return 'retry';
+}
+
+/**
+ * What the PC does when its signaling socket closed.
+ * - `gone`: the room expired (4004) or our token is not valid for it (4003).
+ * - `replaced`: the room was taken over by another tab holding the same token.
+ * - `retry`: anything else.
+ * @param {{ code: number, reason?: string, lastError?: string | null }} ev
+ * @returns {'gone' | 'replaced' | 'retry'}
+ */
+export function hostCloseAction(ev) {
+  if (closeWhy(ev) === REPLACED) return 'replaced';
+  if (ev.code === CLOSE.NOT_FOUND || ev.code === CLOSE.FORBIDDEN) return 'gone';
+  return 'retry';
 }
 
 /**

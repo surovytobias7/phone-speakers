@@ -1,6 +1,13 @@
 // PC side: create a room, capture system audio and send it to every phone over WebRTC.
-import { createSignaling, roomSocketUrl, CLOSE } from './signaling.js';
-import { RTC_CONFIG, mungeOpusStereo, describeSelectedPair, candidateToJSON, setLocalMunged } from './rtc.js';
+import { createSignaling, roomSocketUrl, getSessionId, hostCloseAction, backoffDelay } from './signaling.js';
+import {
+  RTC_CONFIG,
+  mungeOpusStereo,
+  describeSelectedPair,
+  candidateToJSON,
+  setLocalMunged,
+  sdpSessionId,
+} from './rtc.js';
 import { isValidRoomCode, normalizeRoomCode } from './room-code.js';
 import { isDesktopChromeOrEdge, isWindows } from './device.js';
 import { qrcode } from '../vendor/qrcode-generator.mjs';
@@ -18,7 +25,9 @@ import { initPageI18n, setI18n } from './i18n-dom.js';
  *   sender: RTCRtpSender,
  *   queue: Promise<void>,
  *   pair: import('./rtc.js').PairInfo | null,
- *   restarting: boolean,
+ *   session: string | null,
+ *   restartAttempts: number,
+ *   recoveryTimer: ReturnType<typeof setTimeout> | null,
  *   announced: boolean,
  * }} Listener
  */
@@ -47,11 +56,19 @@ const PATH_LABEL = {
 };
 const SILENCE_PEAK = 1e-4; // ~ -80 dBFS: real content is practically never this quiet
 const SILENCE_AFTER_MS = 10_000;
+/** ICE restarts tried for a failed connection before it is replaced by a new one. */
+const MAX_ICE_RESTARTS = 3;
+/** An ICE restart that has not reached 'connected' after this long counts as failed. */
+const RESTART_TIMEOUT_MS = 10_000;
+/** sessionStorage: { code, token } of this tab's room, so a reload can reclaim it. */
+const ROOM_STORE_KEY = 'phone-speakers:host-room';
 
 // ---------------------------------------------------------------- state
 
 /** @type {string | null} */
 let roomCode = null;
+/** Set while re-opening a room saved in sessionStorage; cleared by the first welcome. */
+let reclaiming = false;
 /** @type {import('./signaling.js').Signaling | null} */
 let signaling = null;
 /** @type {Map<string, Listener>} */
@@ -104,11 +121,18 @@ async function createRoom() {
   setRoomStatus('room.status.creating');
   try {
     const res = await fetch('/api/rooms', { method: 'POST' });
+    if (res.status === 429) {
+      setRoomStatus('room.status.rateLimited', 'error');
+      btn.disabled = false;
+      return;
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const body = await res.json();
     const code = normalizeRoomCode(body?.code);
     if (!isValidRoomCode(code)) throw new Error('Invalid room code from the server');
-    openRoom(code);
+    if (typeof body?.hostToken !== 'string' || !body.hostToken) throw new Error('No host token from the server');
+    saveRoom(code, body.hostToken);
+    openRoom(code, body.hostToken);
   } catch (err) {
     console.error(err);
     setRoomStatus('room.status.createFailed', 'error');
@@ -116,15 +140,50 @@ async function createRoom() {
   }
 }
 
-/** @param {string} code */
-function openRoom(code) {
+/**
+ * @param {string} code
+ * @param {string} token
+ */
+function saveRoom(code, token) {
+  try {
+    sessionStorage.setItem(ROOM_STORE_KEY, JSON.stringify({ code, token }));
+  } catch {
+    /* storage blocked: a reload then creates a new room */
+  }
+}
+
+function forgetRoom() {
+  try {
+    sessionStorage.removeItem(ROOM_STORE_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** @returns {{ code: string, token: string } | null} */
+function loadSavedRoom() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(ROOM_STORE_KEY) ?? 'null');
+    const code = normalizeRoomCode(saved?.code);
+    if (isValidRoomCode(code) && typeof saved?.token === 'string' && saved.token) return { code, token: saved.token };
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+/**
+ * @param {string} code
+ * @param {string} token
+ */
+function openRoom(code, token) {
   roomCode = code;
   $('room-code').textContent = code;
   renderJoinLink(code);
   $('room-empty').hidden = true;
   $('room-ready').hidden = false;
   renderListeners();
-  connectSignaling(code);
+  connectSignaling(code, token);
 }
 
 /**
@@ -159,47 +218,71 @@ $('copy-link').addEventListener('click', async () => {
   }
 });
 
-/** @param {string} code */
-function connectSignaling(code) {
+/**
+ * @param {string} code
+ * @param {string} token
+ */
+function connectSignaling(code, token) {
   signaling?.close();
   setRoomStatus('room.status.connecting');
   signaling = createSignaling({
-    url: roomSocketUrl(code, 'host'),
+    url: roomSocketUrl(code, 'host', { sid: getSessionId('host'), token }),
     onMessage,
-    shouldReconnect: ({ code: closeCode }) =>
-      closeCode !== CLOSE.HOST_TAKEN && closeCode !== CLOSE.NO_HOST && closeCode !== CLOSE.ROOM_FULL,
-    onClose: ({ code: closeCode, willReconnect }) => {
-      if (closeCode === CLOSE.HOST_TAKEN) {
+    shouldReconnect: (ev) => hostCloseAction(ev) === 'retry',
+    onClose: (ev) => {
+      const action = hostCloseAction(ev);
+      if (action === 'replaced') {
+        // Another tab with this room's token (e.g. a duplicated tab) is the host now.
         setRoomStatus('room.status.hostTaken', 'error');
-      } else if (closeCode === CLOSE.NO_HOST || !willReconnect) {
-        setRoomStatus('room.status.gone', 'error');
         closeAllListeners();
-        roomCode = null;
-        $('room-empty').hidden = false;
-        $('room-ready').hidden = true;
-        renderListeners();
-        /** @type {HTMLButtonElement} */ ($('create-room')).disabled = false;
+      } else if (action === 'gone') {
+        forgetRoom();
+        if (reclaiming) {
+          // The room saved before a reload expired meanwhile: start a fresh one.
+          reclaiming = false;
+          resetRoomUi();
+          void createRoom();
+          return;
+        }
+        setRoomStatus('room.status.gone', 'error');
+        resetRoomUi();
       } else {
-        // Already-connected phones keep playing peer-to-peer; only new joins wait.
+        // WebRTC connections do not depend on this socket: connected phones keep playing,
+        // and the server keeps us (and them) in the room for a grace period while we reconnect.
         setRoomStatus('room.status.reconnecting', 'warn');
       }
     },
   });
 }
 
+function resetRoomUi() {
+  closeAllListeners();
+  roomCode = null;
+  $('room-empty').hidden = false;
+  $('room-ready').hidden = true;
+  renderListeners();
+  /** @type {HTMLButtonElement} */ ($('create-room')).disabled = false;
+}
+
 /** @param {any} msg */
 function onMessage(msg) {
   switch (msg.type) {
     case 'welcome':
-      // After a reconnect every listener got "host-left" and will rejoin with a new id,
-      // so start from a clean slate.
-      closeAllListeners();
+      // Phones keep their ids across reconnects (sid), so existing peer connections stay.
+      // `peers` lists every phone the room still counts; anyone else left while we were
+      // away (its peer-left could not reach us), so drop it.
+      reclaiming = false;
+      if (Array.isArray(msg.peers)) {
+        const present = new Set(msg.peers);
+        for (const id of [...listeners.keys()]) if (!present.has(id)) removeListener(id);
+      }
       setRoomStatus('room.status.ready', 'ok');
       break;
     case 'peer-joined':
-      if (typeof msg.id === 'string') addListener(msg.id);
+      if (typeof msg.id === 'string') ensureListener(msg.id);
       break;
     case 'peer-left':
+      // Only sent after the phone's grace period: it really is gone.
       if (typeof msg.id === 'string') {
         const gone = listeners.get(msg.id);
         if (gone?.announced) showToast('toast.left', { name: displayName(gone) });
@@ -228,10 +311,44 @@ function sendSignal(to, data) {
 // ---------------------------------------------------------------- peer connections
 
 /**
+ * A phone (re)joined the signaling room. Its id is stable across reconnects, so a working
+ * connection is kept; only a missing or dead one is (re)created.
  * @param {string} id
+ */
+function ensureListener(id) {
+  const l = listeners.get(id);
+  if (!l) {
+    addListener(id);
+    return;
+  }
+  const state = l.pc.connectionState;
+  if (state === 'failed' || state === 'closed') {
+    replacePc(l);
+  } else if (l.pc.signalingState === 'have-local-offer') {
+    // Our offer may have been lost with the phone's previous socket: send it again.
+    enqueue(l, async () => {
+      if (l.pc.signalingState === 'have-local-offer' && l.pc.localDescription) {
+        sendSignal(l.id, { kind: 'offer', sdp: l.pc.localDescription.sdp });
+      }
+    });
+  }
+}
+
+/**
+ * Replace a listener's peer connection with a fresh one (new offer), keeping its card.
+ * @param {Listener} l
+ */
+function replacePc(l) {
+  if (listeners.get(l.id) !== l) return;
+  addListener(l.id, l);
+}
+
+/**
+ * @param {string} id
+ * @param {Listener} [prev] listener whose name, channel and card are carried over
  * @returns {Listener}
  */
-function addListener(id) {
+function addListener(id, prev) {
   removeListener(id);
   const pc = new RTCPeerConnection(RTC_CONFIG);
   // A send-only audio transceiver exists from the start, even before sharing begins.
@@ -243,32 +360,39 @@ function addListener(id) {
   /** @type {Listener} */
   const l = {
     id,
-    index: ++listenerCounter,
-    name: '',
-    channel: 'both',
+    index: prev?.index ?? ++listenerCounter,
+    name: prev?.name ?? '',
+    channel: prev?.channel ?? 'both',
     pc,
     sender: transceiver.sender,
     queue: Promise.resolve(),
     pair: null,
-    restarting: false,
-    announced: false,
+    session: null,
+    restartAttempts: 0,
+    recoveryTimer: null,
+    announced: prev?.announced ?? false,
   };
   listeners.set(id, l);
 
   pc.onicecandidate = (e) => sendSignal(id, { kind: 'ice', candidate: candidateToJSON(e.candidate) });
   pc.onconnectionstatechange = () => {
-    if (pc.connectionState === 'failed' && !l.restarting) {
-      // Try an ICE restart once per failure (e.g. Wi-Fi roaming). Host always offers.
-      l.restarting = true;
-      enqueue(l, () => sendOffer(l, true));
+    if (listeners.get(id) !== l) return;
+    const state = pc.connectionState;
+    if (state === 'closed') {
+      removeListener(id);
+      return;
     }
-    if (pc.connectionState === 'connected') l.restarting = false;
-    if (pc.connectionState === 'connected' && !l.announced) {
-      l.announced = true;
-      showToast('toast.joined', { name: displayName(l) }, 'ok');
+    if (state === 'failed') recover(l);
+    if (state === 'connected') {
+      l.restartAttempts = 0;
+      clearRecovery(l);
+      if (!l.announced) {
+        l.announced = true;
+        showToast('toast.joined', { name: displayName(l) }, 'ok');
+      }
     }
     renderListeners();
-    if (pc.connectionState === 'connected') void updateStats(l);
+    if (state === 'connected') void updateStats(l);
   };
 
   enqueue(l, async () => {
@@ -277,6 +401,38 @@ function addListener(id) {
   });
   renderListeners();
   return l;
+}
+
+/**
+ * A connection failed (or an ICE restart did not get it back in time): try an ICE restart,
+ * up to MAX_ICE_RESTARTS times with backoff, then replace the connection. The host always offers.
+ * @param {Listener} l
+ */
+function recover(l) {
+  clearRecovery(l);
+  if (l.restartAttempts >= MAX_ICE_RESTARTS) {
+    replacePc(l);
+    return;
+  }
+  const delay = l.restartAttempts === 0 ? 0 : backoffDelay(l.restartAttempts - 1);
+  l.recoveryTimer = setTimeout(() => {
+    l.recoveryTimer = null;
+    if (listeners.get(l.id) !== l || l.pc.connectionState === 'connected') return;
+    l.restartAttempts++;
+    enqueue(l, () => sendOffer(l, true));
+    // A restart that fails again re-enters recover() via 'failed'; this catches one that
+    // never gets an answer (e.g. the phone's socket is down).
+    l.recoveryTimer = setTimeout(() => {
+      l.recoveryTimer = null;
+      if (listeners.get(l.id) === l && l.pc.connectionState !== 'connected') recover(l);
+    }, RESTART_TIMEOUT_MS);
+  }, delay);
+}
+
+/** @param {Listener} l */
+function clearRecovery(l) {
+  if (l.recoveryTimer !== null) clearTimeout(l.recoveryTimer);
+  l.recoveryTimer = null;
 }
 
 /**
@@ -296,6 +452,7 @@ async function sendOffer(l, iceRestart) {
   if (l.pc.signalingState === 'closed') return;
   const offer = await l.pc.createOffer({ iceRestart });
   await setLocalMunged(l.pc, offer);
+  l.session = sdpSessionId(l.pc.localDescription?.sdp);
   sendSignal(l.id, { kind: 'offer', sdp: l.pc.localDescription?.sdp });
 }
 
@@ -316,6 +473,17 @@ function handleSignal(from, data) {
       l.name = typeof data.name === 'string' ? data.name.trim().slice(0, 40) : '';
       l.channel = data.channel === 'left' || data.channel === 'right' ? data.channel : 'both';
       renderListeners();
+      {
+        // `session` is the connection the phone currently uses (null: none). If it is not
+        // ours although the phone already answered our offer, the phone lost our connection
+        // (e.g. page reload with the same sid): start a new one.
+        const theirs = typeof data.session === 'string' ? data.session : null;
+        const cur = l;
+        enqueue(cur, async () => {
+          if (listeners.get(cur.id) !== cur || !cur.session) return;
+          if (cur.pc.signalingState === 'stable' && theirs !== cur.session) replacePc(cur);
+        });
+      }
       break;
     case 'answer':
       enqueue(l, async () => {
@@ -343,6 +511,7 @@ function removeListener(id) {
   const l = listeners.get(id);
   if (!l) return;
   listeners.delete(id);
+  clearRecovery(l);
   l.pc.onconnectionstatechange = null;
   l.pc.onicecandidate = null;
   l.pc.close();
@@ -713,4 +882,17 @@ function renderQr(container, text) {
   path.setAttribute('fill', '#000');
   svg.append(bg, path);
   container.replaceChildren(svg);
+}
+
+// ---------------------------------------------------------------- reclaim after reload
+
+// A reload in the same tab takes the room back (phones keep their code); if the room is
+// gone by now, a new one is created instead (see connectSignaling).
+{
+  const saved = loadSavedRoom();
+  if (saved) {
+    reclaiming = true;
+    /** @type {HTMLButtonElement} */ ($('create-room')).disabled = true;
+    openRoom(saved.code, saved.token);
+  }
 }

@@ -95,7 +95,8 @@ export default {
   'room.status.createFailed': 'Der Raum konnte nicht erstellt werden. Prüfe deine Internetverbindung und versuche es erneut.',
   'room.status.connecting': 'Verbindung zum Server wird hergestellt…',
   'room.status.ready': 'Der Raum ist bereit. Verbinde deine Handys.',
-  'room.status.hostTaken': 'Dieser Raum ist bereits in einem anderen Fenster oder Tab geöffnet.',
+  'room.status.hostTaken': 'Dieser Raum ist jetzt in einem anderen Fenster oder Tab geöffnet.',
+  'room.status.rateLimited': 'In diesem Netzwerk wurden zu viele Räume erstellt. Warte eine Minute und versuche es erneut.',
   'room.status.gone': 'Diesen Raum gibt es nicht mehr. Erstelle einen neuen.',
   'room.status.reconnecting': 'Verbindung zum Server unterbrochen, verbinde neu…',
 
@@ -192,4 +193,9 @@ export default {
   'detail.waitingAudio': 'Warte auf Ton vom PC…',
   'detail.unstable': 'Verbindung instabil…',
   'detail.retrying': 'Neuer Versuch…',
+  'status.roomEnded': 'Der Raum ist beendet',
+  'detail.roomEnded': 'Diesen Raum gibt es nicht mehr. Hol dir den neuen Code vom PC.',
+  'detail.hostGaveUp': 'Der PC ist 10 Minuten lang nicht zurückgekommen. Hol dir den neuen Code vom PC.',
+  'status.otherTab': 'In einem anderen Tab geöffnet',
+  'detail.otherTab': 'Dieser Raum läuft jetzt in einem anderen Tab oder Fenster auf diesem Handy.',
 };

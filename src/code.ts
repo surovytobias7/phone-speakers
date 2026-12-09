@@ -52,3 +52,10 @@ export function generatePeerId(fill: RandomFill = defaultFill): string {
   }
   return out;
 }
+
+/** Client-chosen session id: 8-32 chars of [A-Za-z0-9_-] (see docs/protocol.md). */
+const SID_RE = /^[A-Za-z0-9_-]{8,32}$/;
+
+export function isValidSid(value: string | null | undefined): value is string {
+  return typeof value === "string" && SID_RE.test(value);
+}

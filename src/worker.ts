@@ -1,6 +1,8 @@
-import { generateCode, normalizeCode } from "./code";
+import { generateCode, isValidSid, normalizeCode } from "./code";
 import { isAllowedOrigin } from "./origin";
+import { allow, clientKey } from "./ratelimit";
 import { parseRole } from "./relay";
+import { MAX_TOKEN_LENGTH, generateHostToken, hashHostToken } from "./token";
 
 export { Room } from "./room";
 
@@ -18,11 +20,19 @@ function error(status: number, reason: string, headers: HeadersInit = {}): Respo
   return json({ type: "error", reason }, status, headers);
 }
 
-async function createRoom(env: Env): Promise<Response> {
+function rateLimited(): Response {
+  return error(429, "rate-limited", { "Retry-After": "60" });
+}
+
+async function createRoom(request: Request, env: Env): Promise<Response> {
+  if (!(await allow(env.CREATE_LIMITER, clientKey(request)))) return rateLimited();
+  // Only the hash is stored; the token itself is returned once, to the creator.
+  const hostToken = generateHostToken();
+  const tokenHash = await hashHostToken(hostToken);
   for (let i = 0; i < MAX_CREATE_ATTEMPTS; i++) {
     const code = generateCode();
     const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
-    if (await stub.claim()) return json({ code }, 201);
+    if (await stub.claim(tokenHash)) return json({ code, hostToken }, 201);
   }
   return error(503, "no-free-code");
 }
@@ -32,7 +42,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
 
   if (url.pathname === "/api/rooms") {
     if (request.method !== "POST") return error(405, "method-not-allowed", { Allow: "POST" });
-    return createRoom(env);
+    return createRoom(request, env);
   }
 
   const m = WS_PATH.exec(url.pathname);
@@ -45,10 +55,19 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
     if (!code) return error(400, "bad-code");
     const role = parseRole(url.searchParams.get("role"));
     if (!role) return error(400, "bad-role");
+    const sid = url.searchParams.get("sid");
+    if (sid !== null && !isValidSid(sid)) return error(400, "bad-sid");
+    const token = url.searchParams.get("token");
+    if (token !== null && token.length > MAX_TOKEN_LENGTH) return error(400, "bad-token");
 
-    // Forward with the canonical code and role only.
+    // Room-code guessing goes through listener joins; hosts need the room's token anyway.
+    if (role === "listener" && !(await allow(env.JOIN_LIMITER, clientKey(request)))) return rateLimited();
+
+    // Forward with the canonical code and the validated parameters only.
     const doUrl = new URL(`https://room/${code}/ws`);
     doUrl.searchParams.set("role", role);
+    if (sid !== null) doUrl.searchParams.set("sid", sid);
+    if (token !== null) doUrl.searchParams.set("token", token);
     const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
     return stub.fetch(new Request(doUrl, request));
   }

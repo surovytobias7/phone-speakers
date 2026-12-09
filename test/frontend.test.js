@@ -1,7 +1,16 @@
 import { describe, it, expect } from 'vitest';
-import { mungeOpusStereo, OPUS_PARAMS, describeSelectedPair, isPrivateAddress } from '../public/js/rtc.js';
+import { mungeOpusStereo, OPUS_PARAMS, describeSelectedPair, isPrivateAddress, sdpSessionId } from '../public/js/rtc.js';
 import { normalizeRoomCode, isValidRoomCode, ROOM_CODE_ALPHABET } from '../public/js/room-code.js';
-import { backoffDelay, roomSocketUrl } from '../public/js/signaling.js';
+import {
+  backoffDelay,
+  roomSocketUrl,
+  isValidSid,
+  randomSid,
+  getSessionId,
+  listenerCloseAction,
+  hostCloseAction,
+  HOST_WAIT_MAX_MS,
+} from '../public/js/signaling.js';
 import { isMobileDevice, isDesktopChromeOrEdge } from '../public/js/device.js';
 
 const CHROME_OFFER = [
@@ -194,12 +203,15 @@ describe('misc helpers', () => {
   });
 
   it('roomSocketUrl', () => {
-    expect(roomSocketUrl('K7QF', 'host', { protocol: 'https:', host: 'speakers.surovytobias.com' })).toBe(
+    expect(roomSocketUrl('K7QF', 'host', {}, { protocol: 'https:', host: 'speakers.surovytobias.com' })).toBe(
       'wss://speakers.surovytobias.com/api/rooms/K7QF/ws?role=host',
     );
-    expect(roomSocketUrl('K7QF', 'listener', { protocol: 'http:', host: 'localhost:8787' })).toBe(
-      'ws://localhost:8787/api/rooms/K7QF/ws?role=listener',
+    expect(roomSocketUrl('K7QF', 'listener', { sid: 'abcd-EFGH_123' }, { protocol: 'http:', host: 'localhost:8787' })).toBe(
+      'ws://localhost:8787/api/rooms/K7QF/ws?role=listener&sid=abcd-EFGH_123',
     );
+    expect(
+      roomSocketUrl('K7QF', 'host', { sid: 'abcdefgh', token: 'tok-_123' }, { protocol: 'https:', host: 'x.example' }),
+    ).toBe('wss://x.example/api/rooms/K7QF/ws?role=host&sid=abcdefgh&token=tok-_123');
   });
 
   it('device detection', () => {
@@ -213,5 +225,97 @@ describe('misc helpers', () => {
     expect(isDesktopChromeOrEdge(edge)).toBe(true);
     expect(isDesktopChromeOrEdge(firefox)).toBe(false);
     expect(isDesktopChromeOrEdge(iphone)).toBe(false);
+  });
+});
+
+describe('session ids', () => {
+  it('randomSid is 16 base64url chars and valid', () => {
+    const a = randomSid();
+    expect(a).toMatch(/^[A-Za-z0-9_-]{16}$/);
+    expect(isValidSid(a)).toBe(true);
+    expect(randomSid()).not.toBe(a);
+    expect(randomSid((b) => b.fill(0xfb))).toBe('-_v7-_v7-_v7-_v7');
+  });
+
+  it('isValidSid matches the server rule (8-32 of [A-Za-z0-9_-])', () => {
+    expect(isValidSid('abcdefgh')).toBe(true);
+    expect(isValidSid('a'.repeat(32))).toBe(true);
+    expect(isValidSid('abcdefg')).toBe(false);
+    expect(isValidSid('a'.repeat(33))).toBe(false);
+    expect(isValidSid('abc def!')).toBe(false);
+    expect(isValidSid(null)).toBe(false);
+  });
+
+  it('getSessionId is stable per role and replaces invalid stored values', () => {
+    const map = new Map();
+    const storage = { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v) };
+    const host = getSessionId('host', storage);
+    expect(getSessionId('host', storage)).toBe(host);
+    const listener = getSessionId('listener', storage);
+    expect(listener).not.toBe(host);
+    map.set('phone-speakers:sid:listener', 'bad!');
+    const fresh = getSessionId('listener', storage);
+    expect(isValidSid(fresh)).toBe(true);
+    expect(map.get('phone-speakers:sid:listener')).toBe(fresh);
+  });
+
+  it('getSessionId still works when storage is missing or throws', () => {
+    expect(isValidSid(getSessionId('host', null))).toBe(true);
+    const broken = {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('blocked');
+      },
+    };
+    expect(isValidSid(getSessionId('host', broken))).toBe(true);
+  });
+});
+
+describe('close handling', () => {
+  const now = 1_000_000;
+  const st = (hostGoneSince = null) => ({ hostGoneSince, now });
+
+  it('phone: stops for unknown-room, room-full, forbidden and replaced', () => {
+    expect(listenerCloseAction({ code: 4004, reason: 'unknown-room' }, st())).toBe('ended');
+    expect(listenerCloseAction({ code: 4004, reason: '', lastError: 'unknown-room' }, st())).toBe('ended');
+    expect(listenerCloseAction({ code: 4029, reason: 'room-full' }, st())).toBe('room-full');
+    expect(listenerCloseAction({ code: 4003, reason: 'forbidden' }, st())).toBe('ended');
+    expect(listenerCloseAction({ code: 1000, reason: 'replaced' }, st())).toBe('replaced');
+  });
+
+  it('phone: waits for an absent host for at most 10 minutes', () => {
+    expect(listenerCloseAction({ code: 4004, reason: 'no-host' }, st())).toBe('wait-host');
+    expect(listenerCloseAction({ code: 4004, reason: 'no-host' }, st(now - HOST_WAIT_MAX_MS + 1))).toBe('wait-host');
+    expect(listenerCloseAction({ code: 4004, reason: 'no-host' }, st(now - HOST_WAIT_MAX_MS))).toBe('gave-up');
+    expect(HOST_WAIT_MAX_MS).toBe(10 * 60 * 1000);
+  });
+
+  it('phone: retries anything else (network loss, rate limit, server restart)', () => {
+    expect(listenerCloseAction({ code: 1006, reason: '' }, st())).toBe('retry');
+    expect(listenerCloseAction({ code: 1001, reason: '' }, st())).toBe('retry');
+    expect(listenerCloseAction({ code: 1000, reason: 'bye' }, st())).toBe('retry');
+  });
+
+  it('PC: gives the room up on 4004/4003, stops when replaced, retries otherwise', () => {
+    expect(hostCloseAction({ code: 4004, reason: 'unknown-room' })).toBe('gone');
+    expect(hostCloseAction({ code: 4003, reason: 'forbidden' })).toBe('gone');
+    expect(hostCloseAction({ code: 1000, reason: 'replaced' })).toBe('replaced');
+    expect(hostCloseAction({ code: 1006, reason: '' })).toBe('retry');
+  });
+});
+
+describe('sdpSessionId', () => {
+  it('reads the session id from the o= line', () => {
+    expect(sdpSessionId(CHROME_OFFER)).toBe('4611731400430051336');
+    // An ICE-restart offer from the same connection only bumps the version.
+    expect(sdpSessionId(CHROME_OFFER.replace(' 2 IN IP4', ' 3 IN IP4'))).toBe('4611731400430051336');
+  });
+
+  it('returns null without an o= line', () => {
+    expect(sdpSessionId('v=0\r\ns=-\r\n')).toBeNull();
+    expect(sdpSessionId(null)).toBeNull();
+    expect(sdpSessionId(undefined)).toBeNull();
   });
 });

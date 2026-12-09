@@ -95,7 +95,8 @@ export default {
   'room.status.createFailed': 'Místnost se nepodařilo vytvořit. Zkontrolujte internet a zkuste to znovu.',
   'room.status.connecting': 'Připojuji se k serveru…',
   'room.status.ready': 'Místnost je připravená. Připojte mobily.',
-  'room.status.hostTaken': 'Tato místnost je už otevřená v jiném okně nebo kartě.',
+  'room.status.hostTaken': 'Tato místnost je teď otevřená v jiném okně nebo kartě.',
+  'room.status.rateLimited': 'Z této sítě vzniklo příliš mnoho místností. Počkejte minutu a zkuste to znovu.',
   'room.status.gone': 'Místnost už neexistuje. Vytvořte novou.',
   'room.status.reconnecting': 'Spojení se serverem se přerušilo, obnovuji…',
 
@@ -192,4 +193,9 @@ export default {
   'detail.waitingAudio': 'Čekám na zvuk z počítače…',
   'detail.unstable': 'Spojení kolísá…',
   'detail.retrying': 'Zkouším znovu…',
+  'status.roomEnded': 'Místnost skončila',
+  'detail.roomEnded': 'Tato místnost už neexistuje. Zjistěte nový kód na počítači.',
+  'detail.hostGaveUp': 'Počítač se 10 minut nevrátil. Zjistěte nový kód na počítači.',
+  'status.otherTab': 'Otevřeno v jiné kartě',
+  'detail.otherTab': 'Tato místnost teď hraje v jiné kartě nebo okně na tomto mobilu.',
 };

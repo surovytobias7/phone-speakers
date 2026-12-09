@@ -257,3 +257,16 @@ export async function setLocalMunged(pc, desc) {
     await pc.setLocalDescription(desc);
   }
 }
+
+/**
+ * Session id from an SDP's `o=` line. It is random per RTCPeerConnection and stays the same
+ * for every later offer of that connection (renegotiation, ICE restart), so it tells a phone
+ * whether an offer continues its current connection or comes from a new one on the PC.
+ * @param {string | null | undefined} sdp
+ * @returns {string | null}
+ */
+export function sdpSessionId(sdp) {
+  if (typeof sdp !== 'string') return null;
+  const m = /^o=\S+ (\S+) /m.exec(sdp);
+  return m ? m[1] : null;
+}

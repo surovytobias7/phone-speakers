@@ -11,9 +11,12 @@ export interface Peer {
 export const MAX_MESSAGE_BYTES = 64 * 1024;
 export const MAX_LISTENERS = 16;
 
+export const CLOSE_FORBIDDEN = 4003;
 export const CLOSE_NOT_FOUND = 4004;
-export const CLOSE_HOST_EXISTS = 4009;
 export const CLOSE_ROOM_FULL = 4029;
+/** Normal closure; the reason `replaced` means a newer socket with the same id took over. */
+export const CLOSE_REPLACED = 1000;
+export const REPLACED_REASON = "replaced";
 
 /** Exact text answered by the Durable Object auto-response without waking it. */
 export const PING_TEXT = JSON.stringify({ type: "ping" });
@@ -88,19 +91,33 @@ export function canRelay(
 
 export type AdmitResult =
   | { ok: true }
-  | { ok: false; code: number; reason: "unknown-room" | "no-host" | "host-exists" | "room-full" };
+  | { ok: false; code: number; reason: "unknown-room" | "no-host" | "forbidden" | "room-full" };
 
-/** Admission rules for a new connection. */
-export function admit(
-  role: Role,
-  state: { roomExists: boolean; hasHost: boolean; listenerCount: number },
-): AdmitResult {
+export interface AdmitState {
+  /** The room was created (POST /api/rooms) and has not expired. */
+  roomExists: boolean;
+  /** For hosts: the presented token matches the room's host token. */
+  tokenOk: boolean;
+  /** A host socket is attached, or the host's socket closed and its grace period is still running. */
+  hostPresent: boolean;
+  /** Listeners attached or within their grace period, not counting the connecting id itself. */
+  listenerCount: number;
+  /** The requested id is attached or pending with the other role. */
+  idClash: boolean;
+}
+
+/**
+ * Admission rules for a new connection. A host with the right token is always admitted
+ * (it replaces an existing host socket); listeners need a present host and a free slot.
+ */
+export function admit(role: Role, state: AdmitState): AdmitResult {
+  if (!state.roomExists) return { ok: false, code: CLOSE_NOT_FOUND, reason: "unknown-room" };
+  if (state.idClash) return { ok: false, code: CLOSE_FORBIDDEN, reason: "forbidden" };
   if (role === "host") {
-    if (!state.roomExists) return { ok: false, code: CLOSE_NOT_FOUND, reason: "unknown-room" };
-    if (state.hasHost) return { ok: false, code: CLOSE_HOST_EXISTS, reason: "host-exists" };
+    if (!state.tokenOk) return { ok: false, code: CLOSE_FORBIDDEN, reason: "forbidden" };
     return { ok: true };
   }
-  if (!state.roomExists || !state.hasHost) return { ok: false, code: CLOSE_NOT_FOUND, reason: "no-host" };
+  if (!state.hostPresent) return { ok: false, code: CLOSE_NOT_FOUND, reason: "no-host" };
   if (state.listenerCount >= MAX_LISTENERS) return { ok: false, code: CLOSE_ROOM_FULL, reason: "room-full" };
   return { ok: true };
 }

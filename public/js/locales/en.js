@@ -96,7 +96,8 @@ export default {
   'room.status.createFailed': 'Couldn’t create the room. Check your internet connection and try again.',
   'room.status.connecting': 'Connecting to the server…',
   'room.status.ready': 'The room is ready. Connect your phones.',
-  'room.status.hostTaken': 'This room is already open in another window or tab.',
+  'room.status.hostTaken': 'This room is now open in another window or tab.',
+  'room.status.rateLimited': 'Too many rooms were created from this network. Wait a minute and try again.',
   'room.status.gone': 'This room no longer exists. Create a new one.',
   'room.status.reconnecting': 'Lost connection to the server, reconnecting…',
 
@@ -192,4 +193,9 @@ export default {
   'detail.waitingAudio': 'Waiting for sound from the PC…',
   'detail.unstable': 'Connection unstable…',
   'detail.retrying': 'Retrying…',
+  'status.roomEnded': 'The room has ended',
+  'detail.roomEnded': 'This room no longer exists. Get the new code from the PC.',
+  'detail.hostGaveUp': 'The PC didn’t come back for 10 minutes. Get the new code from the PC.',
+  'status.otherTab': 'Opened in another tab',
+  'detail.otherTab': 'This room is now playing in another tab or window on this phone.',
 };

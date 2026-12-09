@@ -6,6 +6,7 @@ import {
   generateCode,
   generatePeerId,
   isValidCode,
+  isValidSid,
   normalizeCode,
 } from "../../src/code";
 
@@ -79,5 +80,25 @@ describe("peer ids", () => {
       return bytes;
     });
     expect(id).toBe("aaaaaaaa");
+  });
+});
+
+describe("isValidSid", () => {
+  it("accepts 8-32 chars of [A-Za-z0-9_-]", () => {
+    expect(isValidSid("abcdEFGH")).toBe(true);
+    expect(isValidSid("a".repeat(32))).toBe(true);
+    expect(isValidSid("A-b_C-d_0123456789")).toBe(true);
+  });
+
+  it("rejects everything else", () => {
+    expect(isValidSid("abcdefg")).toBe(false); // 7
+    expect(isValidSid("a".repeat(33))).toBe(false);
+    expect(isValidSid("abcd efgh")).toBe(false);
+    expect(isValidSid("abcd/efgh")).toBe(false);
+    expect(isValidSid("abcd+efg=")).toBe(false);
+    expect(isValidSid("ščťžýáíé")).toBe(false);
+    expect(isValidSid("")).toBe(false);
+    expect(isValidSid(null)).toBe(false);
+    expect(isValidSid(undefined)).toBe(false);
   });
 });

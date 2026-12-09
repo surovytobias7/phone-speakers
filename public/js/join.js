@@ -27,9 +27,22 @@
 //   then not possible, which the UI says.
 // * iOS can put the AudioContext into 'interrupted' (calls, Siri, other apps) and pause
 //   media elements; then a "Tap to resume sound" button provides the needed gesture.
+//
+// Signaling vs. audio: the RTCPeerConnection does not depend on the WebSocket. Our peer id
+// is a per-tab session id (sid), so after a socket drop we reconnect with the same id and
+// the PC keeps its connection to us; a host that drops its socket keeps its connections
+// too. The peer connection is only replaced when the PC sends an offer for a new one.
 
-import { createSignaling, roomSocketUrl, CLOSE } from './signaling.js';
-import { RTC_CONFIG, candidateToJSON, setLocalMunged } from './rtc.js';
+import {
+  createSignaling,
+  roomSocketUrl,
+  getSessionId,
+  listenerCloseAction,
+  closeWhy,
+  CLOSE,
+  HOST_WAIT_MAX_MS,
+} from './signaling.js';
+import { RTC_CONFIG, candidateToJSON, setLocalMunged, sdpSessionId } from './rtc.js';
 import { isValidRoomCode, normalizeRoomCode } from './room-code.js';
 import { guessDeviceName } from './device.js';
 import { t, onLanguageChange } from './i18n.js';
@@ -53,6 +66,8 @@ const STORE_KEY = 'phone-speakers:join';
 let active = false; // user wants to be connected
 let everWelcomed = false; // connected to the room at least once in this session
 let waitingForHost = false;
+/** @type {number | null} since when the host has been absent (host-left / no-host) */
+let hostGoneSince = null;
 /** @type {string} */
 let roomCode = '';
 /** @type {Channel} */
@@ -61,7 +76,6 @@ let volume = 1;
 
 /** @type {import('./signaling.js').Signaling | null} */
 let signaling = null;
-let needFreshPc = true;
 /**
  * Peer id of the host, learnt from the `from` field of its first signal. Until then
  * (our "hello" is sent right after "welcome") we address it as "host"; the server only
@@ -71,6 +85,8 @@ let needFreshPc = true;
 let hostId = null;
 /** @type {RTCPeerConnection | null} */
 let pc = null;
+/** @type {string | null} SDP session id of the PC's connection that `pc` belongs to */
+let pcSession = null;
 let pcQueue = Promise.resolve();
 /** @type {MediaStream | null} */
 let remoteStream = null;
@@ -202,6 +218,7 @@ function start() {
 
   everWelcomed = false;
   waitingForHost = false;
+  hostGoneSince = null;
   $('join-form').hidden = true;
   $('player').hidden = false;
   $('player-room').textContent = code;
@@ -405,59 +422,93 @@ outEl.addEventListener('playing', updateResumeButton);
 function connect() {
   signaling?.close();
   signaling = createSignaling({
-    url: roomSocketUrl(roomCode, 'listener'),
+    url: roomSocketUrl(roomCode, 'listener', { sid: getSessionId('listener') }),
     onMessage,
-    shouldReconnect: ({ code }) => {
+    shouldReconnect: (ev) => {
       if (!active) return false;
-      if (code === CLOSE.ROOM_FULL) return false;
-      // Unknown room / no host: keep waiting only if we were already in this room.
-      if (code === CLOSE.NO_HOST) return everWelcomed;
-      return true;
+      if (ev.code === CLOSE.NOT_FOUND && closeWhy(ev) === 'no-host') hostGoneSince ??= Date.now();
+      const action = listenerCloseAction(ev, { hostGoneSince, now: Date.now() });
+      return action === 'retry' || action === 'wait-host';
     },
-    onClose: ({ code, willReconnect }) => {
+    onClose: (ev) => {
       if (!active) return;
-      if (code === CLOSE.ROOM_FULL) {
-        setStatus('error', 'status.roomFull', 'detail.roomFull');
-        closePc();
-      } else if (code === CLOSE.NO_HOST && !willReconnect) {
-        setStatus('error', 'status.notFound', 'detail.notFound');
-        closePc();
-      } else if (code === CLOSE.NO_HOST || waitingForHost) {
+      const action = listenerCloseAction(ev, { hostGoneSince, now: Date.now() });
+      if (action === 'room-full') {
+        endSession('status.roomFull', 'detail.roomFull');
+      } else if (action === 'ended') {
+        // Never got in: most likely a mistyped code. Was in: the room expired / was closed.
+        if (everWelcomed) endSession('status.roomEnded', 'detail.roomEnded');
+        else endSession('status.notFound', 'detail.notFound');
+      } else if (action === 'gave-up') {
+        endSession('status.roomEnded', 'detail.hostGaveUp');
+      } else if (action === 'replaced') {
+        endSession('status.otherTab', 'detail.otherTab');
+      } else if (action === 'wait-host') {
+        // The room exists but the PC is away: keep whatever still plays, retry with backoff.
         waitingForHost = true;
-        closePc();
-        setStatus('host-left', 'status.hostLeft', 'detail.waitingHostBack');
+        if (!receiving) {
+          if (everWelcomed) setStatus('host-left', 'status.hostLeft', 'detail.waitingHostBack');
+          else setStatus('connecting', 'status.connecting', 'detail.waitingPc');
+        }
       } else if (!pc || pc.connectionState !== 'connected') {
         setStatus('connecting', 'status.connecting', 'detail.serverLost');
       }
-      // If audio is still flowing peer-to-peer we keep playing while reconnecting.
+      // Otherwise audio is still flowing peer-to-peer: keep playing while we reconnect.
     },
   });
+}
+
+/**
+ * Stop for good (room gone, full, opened elsewhere, or the PC never came back) and show why.
+ * @param {string} textKey
+ * @param {string} detailKey
+ */
+function endSession(textKey, detailKey) {
+  active = false;
+  signaling?.close();
+  signaling = null;
+  closePc();
+  outEl.pause();
+  sinkEl.pause();
+  void wakeLock?.release().catch(() => {});
+  wakeLock = null;
+  $('resume').hidden = true;
+  setStatus('error', textKey, detailKey);
 }
 
 /** @param {any} msg */
 function onMessage(msg) {
   switch (msg.type) {
     case 'welcome':
+      // Same id as before a reconnect (sid): the PC keeps our connection if it still works.
       everWelcomed = true;
       waitingForHost = false;
+      hostGoneSince = null;
       hostId = null;
-      // Our id changed; the host will send a fresh offer for a new connection.
-      needFreshPc = true;
       sendHello();
       if (!pc || pc.connectionState !== 'connected') setStatus('connecting', 'status.connecting', 'detail.waitingPc');
       break;
     case 'host-left':
+      // The PC's socket has been gone for the server's grace period. Keep our socket open
+      // (the server tells us when a host is back) and keep playing whatever still arrives.
       waitingForHost = true;
+      hostGoneSince ??= Date.now();
       hostId = null;
-      closePc();
-      setStatus('host-left', 'status.hostLeft', 'detail.waitingHostBack');
-      // Reconnect from scratch; the server refuses listeners (4004) until a host is back,
-      // and shouldReconnect keeps retrying with backoff.
-      connect();
+      if (!receiving) setStatus('host-left', 'status.hostLeft', 'detail.waitingHostBack');
+      break;
+    case 'host-joined':
+      // A (possibly reloaded) PC is back: tell it who we are and which connection we have.
+      waitingForHost = false;
+      hostGoneSince = null;
+      hostId = null;
+      sendHello();
+      if (!pc || pc.connectionState !== 'connected') setStatus('connecting', 'status.connecting', 'detail.waitingPc');
       break;
     case 'signal':
       if (msg.data && typeof msg.data === 'object') {
         if (typeof msg.from === 'string') hostId = msg.from;
+        waitingForHost = false;
+        hostGoneSince = null;
         handleSignal(msg.data);
       }
       break;
@@ -469,7 +520,8 @@ function onMessage(msg) {
 
 function sendHello() {
   const name = nameInput.value.trim().slice(0, 40) || defaultDeviceName();
-  sendToHost({ kind: 'hello', name, channel });
+  // `session` lets the PC notice that we lost its connection (e.g. after a page reload).
+  sendToHost({ kind: 'hello', name, channel, session: pc ? pcSession : null });
 }
 
 /** @param {object} data */
@@ -482,15 +534,27 @@ function handleSignal(data) {
   pcQueue = pcQueue
     .then(async () => {
       if (data.kind === 'offer' && typeof data.sdp === 'string') {
-        if (!pc || needFreshPc || pc.signalingState === 'closed') newPc();
-        needFreshPc = false;
-        const conn = /** @type {RTCPeerConnection} */ (pc);
-        await conn.setRemoteDescription({ type: 'offer', sdp: data.sdp });
+        // Same session id: renegotiation / ICE restart of our current connection.
+        // A different one: the PC made a new connection for us, so replace ours.
+        const session = sdpSessionId(data.sdp);
+        if (!pc || pc.signalingState === 'closed' || session === null || session !== pcSession) newPc();
+        pcSession = session;
+        let conn = /** @type {RTCPeerConnection} */ (pc);
+        try {
+          await conn.setRemoteDescription({ type: 'offer', sdp: data.sdp });
+        } catch (err) {
+          // The existing connection could not take the offer: start over with a fresh one.
+          console.warn('setRemoteDescription failed, recreating the connection', err);
+          newPc();
+          pcSession = session;
+          conn = /** @type {RTCPeerConnection} */ (pc);
+          await conn.setRemoteDescription({ type: 'offer', sdp: data.sdp });
+        }
         const answer = await conn.createAnswer();
         // Our answer's Opus fmtp tells the PC's encoder to send stereo at 256 kbps.
         await setLocalMunged(conn, answer);
         sendToHost({ kind: 'answer', sdp: conn.localDescription?.sdp });
-      } else if (data.kind === 'ice' && data.candidate && pc && !needFreshPc) {
+      } else if (data.kind === 'ice' && data.candidate && pc && pc.remoteDescription) {
         try {
           await pc.addIceCandidate(data.candidate);
         } catch (err) {
@@ -520,8 +584,11 @@ function newPc() {
     } else if (s === 'disconnected') {
       setStatus('connecting', 'status.connecting', 'detail.unstable');
     } else if (s === 'failed') {
-      // The host restarts ICE; if the host is gone we will hear about it via the socket.
+      // Kept open on purpose: the PC retries with ICE restarts on this same connection and
+      // otherwise sends an offer for a new one, which replaces it.
       setStatus('error', 'status.connError', 'detail.retrying');
+    } else if (s === 'closed') {
+      closePc();
     }
   };
   lastPackets = 0;
@@ -533,6 +600,7 @@ function closePc() {
   if (!pc) return;
   const old = pc;
   pc = null;
+  pcSession = null;
   old.ontrack = null;
   old.onicecandidate = null;
   old.onconnectionstatechange = null;
@@ -543,6 +611,10 @@ function closePc() {
 // ---------------------------------------------------------------- diagnostics (UI timer)
 
 setInterval(async () => {
+  if (active && waitingForHost && hostGoneSince !== null && Date.now() - hostGoneSince >= HOST_WAIT_MAX_MS) {
+    endSession('status.roomEnded', 'detail.hostGaveUp');
+    return;
+  }
   if (!active || !pc || pc.connectionState !== 'connected') return;
   const conn = pc;
   let packets = 0;
@@ -570,6 +642,7 @@ setInterval(async () => {
     receiving = nowReceiving;
   }
   if (receiving) setStatus('playing', 'status.playing', describeChannel());
+  else if (waitingForHost) setStatus('host-left', 'status.hostLeft', 'detail.waitingHostBack');
   else setStatus('connecting', 'status.connected', 'detail.waitingAudio');
 
   // Fallback detection: RTP carries sound, but our Web Audio graph outputs nothing.

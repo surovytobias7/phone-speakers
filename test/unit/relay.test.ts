@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  CLOSE_HOST_EXISTS,
+  CLOSE_FORBIDDEN,
   CLOSE_NOT_FOUND,
   CLOSE_ROOM_FULL,
   MAX_LISTENERS,
@@ -91,24 +91,38 @@ describe("canRelay", () => {
 });
 
 describe("admit", () => {
-  const base = { roomExists: true, hasHost: false, listenerCount: 0 };
+  const base = { roomExists: true, tokenOk: false, hostPresent: false, listenerCount: 0, idClash: false };
 
-  it("admits one host per existing room", () => {
-    expect(admit("host", base)).toEqual({ ok: true });
-    expect(admit("host", { ...base, hasHost: true })).toEqual({ ok: false, code: CLOSE_HOST_EXISTS, reason: "host-exists" });
-    expect(admit("host", { ...base, roomExists: false })).toEqual({ ok: false, code: CLOSE_NOT_FOUND, reason: "unknown-room" });
+  it("admits a host only with the room's token, replacing any existing host", () => {
+    expect(admit("host", { ...base, tokenOk: true })).toEqual({ ok: true });
+    expect(admit("host", { ...base, tokenOk: true, hostPresent: true })).toEqual({ ok: true });
+    expect(admit("host", base)).toEqual({ ok: false, code: CLOSE_FORBIDDEN, reason: "forbidden" });
+    expect(admit("host", { ...base, tokenOk: true, roomExists: false })).toEqual({
+      ok: false,
+      code: CLOSE_NOT_FOUND,
+      reason: "unknown-room",
+    });
   });
 
-  it("requires a host for listeners", () => {
+  it("tells unknown-room apart from no-host for listeners", () => {
+    expect(admit("listener", { ...base, roomExists: false })).toEqual({ ok: false, code: CLOSE_NOT_FOUND, reason: "unknown-room" });
     expect(admit("listener", base)).toEqual({ ok: false, code: CLOSE_NOT_FOUND, reason: "no-host" });
-    expect(admit("listener", { ...base, roomExists: false })).toEqual({ ok: false, code: CLOSE_NOT_FOUND, reason: "no-host" });
-    expect(admit("listener", { ...base, hasHost: true })).toEqual({ ok: true });
+    expect(admit("listener", { ...base, hostPresent: true })).toEqual({ ok: true });
+  });
+
+  it("refuses an id that the other role already uses", () => {
+    expect(admit("listener", { ...base, hostPresent: true, idClash: true })).toEqual({
+      ok: false,
+      code: CLOSE_FORBIDDEN,
+      reason: "forbidden",
+    });
+    expect(admit("host", { ...base, tokenOk: true, idClash: true }).ok).toBe(false);
   });
 
   it("caps listeners at 16", () => {
     expect(MAX_LISTENERS).toBe(16);
-    expect(admit("listener", { ...base, hasHost: true, listenerCount: 15 })).toEqual({ ok: true });
-    expect(admit("listener", { ...base, hasHost: true, listenerCount: 16 })).toEqual({
+    expect(admit("listener", { ...base, hostPresent: true, listenerCount: 15 })).toEqual({ ok: true });
+    expect(admit("listener", { ...base, hostPresent: true, listenerCount: 16 })).toEqual({
       ok: false,
       code: CLOSE_ROOM_FULL,
       reason: "room-full",
