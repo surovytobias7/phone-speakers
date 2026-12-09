@@ -95,7 +95,7 @@ Minimal room-per-DO design (my composition, untested):
 ```ts
 import { DurableObject } from "cloudflare:workers";
 
-const CODE_RE = /^[A-HJ-NP-Z2-9]{6}$/;          // 31-char alphabet, no 0/O/1/I
+const CODE_RE = /^[A-HJ-NP-Z2-9]{6}$/;          // 32-char alphabet, no 0/O/1/I
 const ALLOWED_ORIGINS = new Set(["https://speakers.example.com"]);
 const MAX_LISTENERS = 8;
 
@@ -171,7 +171,7 @@ export class Room extends DurableObject<Env> {
 ## 3. Estimated usage and cost; WebSocket vs DataChannel clock sync
 
 ### Takeaway
-One 3-hour session with 1 host + 5 phones fits the free tier either way, but 1 msg/s clock sync over the WebSocket keeps the DO awake and scales badly across rooms; doing clock sync over a peer-to-peer DataChannel drops DO usage to a few dozen requests per session and gives better timing.
+One 3-hour session with 1 host + 5 phones fits the free tier either way, but 1 msg/s clock sync over the WebSocket keeps the DO awake and scales badly across rooms; doing clock sync over a peer-to-peer DataChannel drops DO usage to a few dozen to about 150 requests per session (depending on how the free cap counts WebSocket messages) and gives better timing.
 
 ### Cited Findings
 - Inputs for the arithmetic: connection = 1 request; incoming messages 20:1; free 100,000 requests/day and 13,000 GB-s/day; hibernation-eligible idle time not billed. — [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)
