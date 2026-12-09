@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en" class="i18n-pending">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0b0d12" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f5f6fb" media="(prefers-color-scheme: light)">
+  <title data-i18n="meta.host.title">Share PC sound – Phone Speakers</title>
+  <meta name="description" data-i18n-attr="content:meta.host.description" content="Create a room and stream your PC’s sound to phones over Wi-Fi.">
+  <link rel="canonical" href="https://speakers.surovytobias.com/host">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Phone Speakers">
+  <meta property="og:title" content="Your phones are now your PC’s speakers">
+  <meta property="og:description" content="Stream your PC’s sound to phones over Wi-Fi, right from the browser. No app, free and open source.">
+  <meta property="og:url" content="https://speakers.surovytobias.com/host">
+  <meta property="og:image" content="https://speakers.surovytobias.com/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://speakers.surovytobias.com/og.png">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/host.js"></script>
+</head>
+<body class="page-host">
+  <svg class="svg-defs" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="g-brand" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#7b6dff"/>
+        <stop offset="1" stop-color="#22c3b0"/>
+      </linearGradient>
+      <linearGradient id="g-screen" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#5b4cf5"/>
+        <stop offset="0.55" stop-color="#3b82c4"/>
+        <stop offset="1" stop-color="#22c3b0"/>
+      </linearGradient>
+    </defs>
+  </svg>
+
+  <a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/" data-i18n-attr="aria-label:nav.home" aria-label="Phone Speakers – home">
+        <svg class="logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="9" fill="url(#g-brand)"/><rect x="10" y="5.5" width="12" height="21" rx="3" fill="none" stroke="#fff" stroke-width="2"/><circle cx="16" cy="17.5" r="3.4" fill="none" stroke="#fff" stroke-width="2"/><circle cx="16" cy="10.5" r="1.2" fill="#fff"/></svg>
+        <span class="brand-name" data-i18n="app.name">Phone Speakers</span>
+      </a>
+      <label class="lang-switch">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>
+        <span class="visually-hidden" data-i18n="lang.label">Language</span>
+        <select id="lang-select" name="lang">
+          <option value="en" lang="en">English</option>
+          <option value="sk" lang="sk">Slovenčina</option>
+          <option value="cs" lang="cs">Čeština</option>
+          <option value="de" lang="de">Deutsch</option>
+        </select>
+      </label>
+    </div>
+  </header>
+
+  <main id="main" class="container page">
+    <div class="page-head">
+      <div>
+        <h1 data-i18n="host.title">Share your PC’s sound</h1>
+        <p class="page-sub" data-i18n="host.subtitle">Create a room, connect your phones, then share the sound.</p>
+      </div>
+      <ol class="stepper" id="stepper" data-i18n-attr="aria-label:host.steps" aria-label="Progress">
+        <li data-step="room" data-state="current">
+          <span class="step-dot" aria-hidden="true"><span class="step-n">1</span><svg viewBox="0 0 24 24" focusable="false"><path d="M5 12.5l4.2 4.2L19 7"/></svg></span>
+          <span class="step-label" data-i18n="host.step.room">Create room</span>
+        </li>
+        <li data-step="phones" data-state="todo">
+          <span class="step-dot" aria-hidden="true"><span class="step-n">2</span><svg viewBox="0 0 24 24" focusable="false"><path d="M5 12.5l4.2 4.2L19 7"/></svg></span>
+          <span class="step-label" data-i18n="host.step.phones">Phones join</span>
+        </li>
+        <li data-step="share" data-state="todo">
+          <span class="step-dot" aria-hidden="true"><span class="step-n">3</span><svg viewBox="0 0 24 24" focusable="false"><path d="M5 12.5l4.2 4.2L19 7"/></svg></span>
+          <span class="step-label" data-i18n="host.step.share">Share sound</span>
+        </li>
+      </ol>
+    </div>
+
+    <div class="alert warn" id="browser-warning" hidden>
+      <strong data-i18n="host.browserWarning.title">This browser can’t share system audio.</strong>
+      <span data-i18n="host.browserWarning.text">Open this page in <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong> on a computer. Firefox and Safari can’t do it.</span>
+    </div>
+    <div class="alert info" id="os-warning" hidden>
+      <span data-i18n="host.osWarning">System audio sharing is most reliable on <strong>Windows</strong>. On this system you may only be able to share a tab’s sound.</span>
+    </div>
+
+    <div class="host-grid">
+      <!-- 1. Room -->
+      <section class="card room-card" aria-labelledby="room-h">
+        <h2 class="card-title" id="room-h"><span class="num" aria-hidden="true">1</span><span data-i18n="room.title">Room</span></h2>
+        <div id="room-empty" class="room-empty">
+          <svg class="room-empty-art" viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+            <rect class="i-qr-frame" x="18" y="18" width="84" height="84" rx="14"/>
+            <g class="i-qr-ghost">
+              <path d="M32 32h20v20h-20zM68 32h20v20h-20zM32 68h20v20h-20zM60 60h8v8h-8zM74 68h14v8h-14zM60 76h8v12h-8zM76 82h6v6h-6z"/>
+            </g>
+          </svg>
+          <p data-i18n="room.emptyText">Create a room, then connect your phones by scanning its QR code.</p>
+          <button class="btn primary big" id="create-room" type="button">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg>
+            <span data-i18n="room.create">Create room</span>
+          </button>
+        </div>
+        <div id="room-ready" class="room-ready" hidden>
+          <p class="room-code-label" data-i18n="room.codeLabel">Room code</p>
+          <p class="room-code" id="room-code" aria-live="polite">----</p>
+          <div class="qr" id="qr" role="img" data-i18n-attr="aria-label:room.qrLabel" aria-label="QR code for joining from a phone"></div>
+          <p class="scan-hint" data-i18n="room.scanHint">Scan it with the phone’s camera, or open:</p>
+          <div class="join-link-row">
+            <a id="join-link" class="join-link mono" href="/join.html">/join.html</a>
+            <button class="btn small ghost" id="copy-link" type="button">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/></svg>
+              <span data-i18n="room.copy">Copy link</span>
+            </button>
+          </div>
+        </div>
+        <p class="status" id="room-status" role="status"></p>
+      </section>
+
+      <div class="host-col">
+        <!-- 2. Phones -->
+        <section class="card phones-card" aria-labelledby="phones-h">
+          <h2 class="card-title" id="phones-h">
+            <span class="num" aria-hidden="true">2</span><span data-i18n="phones.title">Phones</span>
+            <span class="count-badge" id="phone-count" data-count="0">0</span>
+          </h2>
+          <p class="empty-note" id="no-phones" data-i18n="phones.waitingRoom">Create a room first, then phones can join.</p>
+          <ul class="listeners" id="listeners"></ul>
+        </section>
+
+        <!-- 3. Audio -->
+        <section class="card audio-card" aria-labelledby="audio-h">
+          <h2 class="card-title" id="audio-h"><span class="num" aria-hidden="true">3</span><span data-i18n="audio.title">Sound</span></h2>
+          <div id="share-idle" class="share-idle">
+            <div class="picker-hint">
+              <svg class="picker-art" viewBox="0 0 280 196" role="img" data-i18n-attr="aria-label:audio.pickerLabel" aria-label="Screen sharing dialog: the Entire screen tab, the system audio switch at the bottom left and the Share button" focusable="false">
+                <rect class="p-window" x="1" y="1" width="278" height="194" rx="12"/>
+                <rect class="p-line" x="16" y="15" width="120" height="8" rx="4"/>
+                <rect class="p-tab" x="16" y="34" width="70" height="20" rx="10"/>
+                <rect class="p-tab" x="92" y="34" width="70" height="20" rx="10"/>
+                <rect class="p-tab-active" x="168" y="34" width="84" height="20" rx="10"/>
+                <rect class="p-thumb-active" x="16" y="66" width="122" height="68" rx="7"/>
+                <path class="p-shine" d="M20 124 L60 94 L86 112 L134 82 V128 a3 3 0 0 1 -3 3 H23 a3 3 0 0 1 -3 -3z"/>
+                <rect class="p-thumb" x="146" y="66" width="118" height="68" rx="7"/>
+                <rect class="p-toggle" x="16" y="160" width="30" height="18" rx="9"/>
+                <circle cx="37" cy="169" r="6.5" fill="#fff"/>
+                <rect class="p-line" x="54" y="165" width="74" height="8" rx="4"/>
+                <rect class="p-btn" x="170" y="158" width="46" height="22" rx="7"/>
+                <rect class="p-btn-primary" x="222" y="158" width="44" height="22" rx="7"/>
+                <g class="p-callout"><circle cx="262" cy="34" r="10"/><text x="262" y="34">1</text></g>
+                <g class="p-callout"><circle cx="142" cy="169" r="10"/><text x="142" y="169">2</text></g>
+                <g class="p-callout"><circle cx="266" cy="152" r="10"/><text x="266" y="152">3</text></g>
+              </svg>
+              <div class="picker-steps">
+                <p class="picker-intro" data-i18n="audio.intro">When the browser asks what to share:</p>
+                <ol class="pick-list">
+                  <li><span class="pick-num" aria-hidden="true">1</span><span data-i18n="audio.pick1">Choose the <strong>Entire screen</strong> tab</span></li>
+                  <li><span class="pick-num" aria-hidden="true">2</span><span data-i18n="audio.pick2">Turn on <strong>Also share system audio</strong></span></li>
+                  <li><span class="pick-num" aria-hidden="true">3</span><span data-i18n="audio.pick3">Click <strong>Share</strong></span></li>
+                </ol>
+              </div>
+            </div>
+            <button class="btn primary big" id="start-share" type="button">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>
+              <span data-i18n="audio.start">Start sharing sound</span>
+            </button>
+          </div>
+
+          <div class="alert error" id="no-audio" hidden>
+            <strong data-i18n="audio.noAudio.title">No sound is being shared.</strong>
+            <span data-i18n="audio.noAudio.text">In the dialog choose <strong>Entire screen</strong> and turn on <strong>Also share system audio</strong> (bottom left of the window).</span>
+            <div class="row"><button class="btn primary" id="retry-share" type="button" data-i18n="audio.retry">Try again</button></div>
+          </div>
+          <p class="alert error" id="share-error" hidden></p>
+
+          <div id="share-active" class="share-active" hidden>
+            <div class="live-row">
+              <span class="live-pill"><span class="live-dot" aria-hidden="true"></span><span data-i18n="audio.live">Sharing sound</span></span>
+            </div>
+            <div class="meter" role="img" data-i18n-attr="aria-label:audio.meter" aria-label="Sound level">
+              <div class="meter-mask" id="meter-bar"></div>
+            </div>
+            <div class="meter-scale" aria-hidden="true"><span>-60</span><span>-40</span><span>-20</span><span>0 dB</span></div>
+            <div class="alert warn" id="silence-warning" hidden>
+              <span data-i18n="audio.silence">No sound – is something playing? If you switched audio devices, share again.</span>
+              <div class="row"><button class="btn" id="reshare" type="button" data-i18n="audio.reshare">Share again</button></div>
+            </div>
+            <div class="row">
+              <button class="btn" id="reshare-2" type="button" data-i18n="audio.reshare">Share again</button>
+              <button class="btn danger" id="stop-share" type="button" data-i18n="audio.stop">Stop</button>
+            </div>
+            <p class="hint" data-i18n="audio.backgroundHint">You can put this tab in the background and play your film – just don’t close it.</p>
+          </div>
+          <p class="alert info" id="share-ended" hidden data-i18n="audio.ended">Sharing ended. Click <strong>Start sharing sound</strong> to start again.</p>
+        </section>
+      </div>
+    </div>
+
+    <aside class="tip">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg>
+      <span data-i18n="host.tip"><strong>Tip:</strong> the PC needs at least one audio output device (an HDMI monitor is enough). Don’t mute the PC.</span>
+    </aside>
+  </main>
+
+  <footer class="site-footer compact">
+    <div class="container footer-inner">
+      <p class="footer-text" data-i18n="footer.tagline">Free and open source. Your audio stays on your Wi-Fi.</p>
+      <a class="github-link" href="https://github.com/surovytobias7/phone-speakers" rel="noopener">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56v-2c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.69 1.25 3.35.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.18 1.83 1.18 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+        <span data-i18n="footer.github">Source code on GitHub</span>
+      </a>
+    </div>
+  </footer>
+
+  <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+  <template id="listener-template">
+    <li class="listener">
+      <span class="listener-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><circle cx="12" cy="14" r="3"/><circle cx="12" cy="7" r=".9"/></svg></span>
+      <div class="listener-main">
+        <strong class="listener-name"></strong>
+        <span class="listener-status"><span class="status-dot" aria-hidden="true"></span><span class="listener-state"></span><span class="listener-rtt"></span></span>
+      </div>
+      <div class="listener-badges">
+        <span class="chan-badge"></span>
+        <span class="path-badge" hidden></span>
+      </div>
+      <p class="listener-hint" hidden></p>
+    </li>
+  </template>
+</body>
+</html>
