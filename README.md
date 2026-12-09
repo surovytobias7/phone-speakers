@@ -13,8 +13,6 @@ right in the browser, nothing to install.
 
 English · Slovenčina · Čeština · Deutsch
 
-Made by [Tobias Surový](https://www.surovytobias.com)
-
 </div>
 
 ![Landing page](docs/screenshots/landing-desktop-en.png)
@@ -114,4 +112,4 @@ tests check that every key and placeholder is present.
 
 ## License
 
-[MIT](LICENSE) © [Tobias Surový](https://www.surovytobias.com)
+[MIT](LICENSE) © Tobias Surový
