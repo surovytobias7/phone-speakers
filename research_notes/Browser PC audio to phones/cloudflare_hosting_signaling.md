@@ -95,7 +95,7 @@ Minimal room-per-DO design (my composition, untested):
 ```ts
 import { DurableObject } from "cloudflare:workers";
 
-const CODE_RE = /^[A-HJ-NP-Z2-9]{6}$/;          // 31-char alphabet, no 0/O/1/I
+const CODE_RE = /^[A-HJ-NP-Z2-9]{6}$/;          // 32-char alphabet, no 0/O/1/I
 const ALLOWED_ORIGINS = new Set(["https://speakers.example.com"]);
 const MAX_LISTENERS = 8;
 
@@ -171,7 +171,7 @@ export class Room extends DurableObject<Env> {
 ## 3. Estimated usage and cost; WebSocket vs DataChannel clock sync
 
 ### Takeaway
-One 3-hour session with 1 host + 5 phones fits the free tier either way, but 1 msg/s clock sync over the WebSocket keeps the DO awake and scales badly across rooms; doing clock sync over a peer-to-peer DataChannel drops DO usage to a few dozen requests per session and gives better timing.
+One 3-hour session with 1 host + 5 phones fits the free tier either way, but 1 msg/s clock sync over the WebSocket keeps the DO awake and scales badly across rooms; doing clock sync over a peer-to-peer DataChannel drops DO usage to a few dozen to about 150 requests per session (depending on how the free cap counts WebSocket messages) and gives better timing.
 
 ### Cited Findings
 - Inputs for the arithmetic: connection = 1 request; incoming messages 20:1; free 100,000 requests/day and 13,000 GB-s/day; hibernation-eligible idle time not billed. — [DO pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)
@@ -377,7 +377,7 @@ Cheap, sufficient measures: validate Origin and room-code format in the Worker b
 
 ### Inferences
 - Threat model: there is no stored data and no billing exposure on the Free plan; the realistic risks are (a) quota exhaustion taking the site down until 00:00 UTC, (b) a stranger guessing a room code and listening to the host's audio or injecting SDP.
-- Room-code entropy: 6 characters from a 31-symbol unambiguous alphabet is about 29.7 bits (887M codes). With few live rooms and joins limited to about 20/min per IP, guessing is impractical. A 4-digit numeric code (10,000) is not acceptable for a public endpoint. The QR code can carry a longer secret (for example 128-bit token in the URL fragment) while the typed code stays short; the host should also see and be able to kick listeners.
+- Room-code entropy: 6 characters from a 32-symbol unambiguous alphabet (no 0/O/1/I) is 30 bits (about 1.07B codes). With few live rooms and joins limited to about 20/min per IP, guessing is impractical. A 4-digit numeric code (10,000) is not acceptable for a public endpoint. The QR code can carry a longer secret (for example 128-bit token in the URL fragment) while the typed code stays short; the host should also see and be able to kick listeners.
 - Generate codes with `crypto.getRandomValues`, on the host client or via a small `/api/room` endpoint.
 - Despite the docs' caveat, IP (`CF-Connecting-IP`) is the only available key for anonymous joins; set the limit loosely enough for several phones behind one home NAT (all phones share the PC's public IP in this app).
 - Origin check: browsers always send `Origin` on WebSocket upgrades and pages cannot forge it, so an allow-list stops other websites from using the endpoint; non-browser clients can spoof it, which the rate limit covers.
@@ -412,8 +412,9 @@ Suggested `public/_headers` (my composition; header semantics from prior knowled
   Referrer-Policy: no-referrer
   Permissions-Policy: display-capture=(self), microphone=(), camera=(), geolocation=()
   Content-Security-Policy: default-src 'self'; connect-src 'self' wss://speakers.example.com; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none'
-  Cross-Origin-Opener-Policy: same-origin
-  Cross-Origin-Embedder-Policy: require-corp
+  # Only if SharedArrayBuffer is adopted (breaks third-party embeds such as Turnstile):
+  # Cross-Origin-Opener-Policy: same-origin
+  # Cross-Origin-Embedder-Policy: require-corp
 
 /assets/*
   ! Cache-Control
