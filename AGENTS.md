@@ -18,5 +18,5 @@ npm run typecheck
 - Before calling a change done, follow [.claude/skills/verify/SKILL.md](.claude/skills/verify/SKILL.md) and say what you saw.
 - Never run `npm run deploy` unless the owner asks for it. It publishes to speakers.surovytobias.com.
 - Every text exists in English, Slovak, Czech and German (`public/js/locales/`). Change all four.
-- The site has no build step and no front-end dependencies. Keep it that way.
+- The site has no build step and no front-end packages; the only library is the QR generator copied into `public/vendor/`. Keep it that way.
 - Stay within Cloudflare's free plan.

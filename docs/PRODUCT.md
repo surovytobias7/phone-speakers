@@ -12,7 +12,7 @@ The PC opens a page and creates a room, the phones scan a QR code, and the sound
 
 - From opening the page to hearing sound in under a minute, without an install or an account.
 - When something cannot work (wrong browser, no shared audio, different Wi-Fi), the page says what to do next.
-- A short network drop or a reload does not end the music.
+- A short network drop or a reload of the phone does not end the music. After a reload on the PC the room and its code stay, but the sound has to be shared again.
 
 ## What must never happen
 
